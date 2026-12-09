@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { gsap, useGSAP } from '../lib/gsap'
-import { Flip, type CertificateFlipState } from '../lib/certificateFlip'
+import { captureCertificateFlipState, type CertificateFlipState } from '../lib/certificateFlip'
 import { resume } from '../data/resume'
 import ProjectArt from './ProjectArt'
 import { setHoveredProject } from '../lib/backdropStore'
@@ -57,8 +57,8 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
   const openProject = (index: number, certificateIndex?: number) => {
     let flipState: CertificateFlipState | undefined
     if (certificateIndex !== undefined) {
-      const source = stageRef.current?.querySelector<HTMLElement>(`[data-flip-id="cert-${certificateIndex}"]`)
-      if (source) flipState = Flip.getState(source)
+      const source = stageRef.current?.querySelector<HTMLElement>(`.certificate-grid-flip-target[data-flip-id="cert-${certificateIndex}"]`)
+      if (source) flipState = captureCertificateFlipState(source) ?? undefined
     }
     onOpenProject?.(index, flipState)
   }
@@ -255,7 +255,7 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
                 /* ── Certificate card: image fills the card, name at the bottom ── */
                 <>
                   <div
-                    className="relative min-h-0 flex-1 overflow-hidden bg-[#080c1a]"
+                    className="certificate-grid-flip-target relative min-h-0 flex-1 overflow-hidden bg-[#080c1a]"
                     data-flip-id={`cert-${id}`}
                   >
                     {p!.image ? (

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Flip, FLIP_DURATION, FLIP_EASE, type CertificateFlipState } from '../lib/certificateFlip'
+import { captureCertificateFlipState, Flip, runCertificateFlip, type CertificateFlipState } from '../lib/certificateFlip'
 import { gsap } from '../lib/gsap'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
@@ -128,6 +128,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const closeRafRef = useRef<number | null>(null)
   const elevatedGridRef = useRef<{ element: HTMLElement; previousZIndex: string } | null>(null)
   const hasOpeningFlipRef = useRef(false)
+  const openingFlipPendingRef = useRef(false)
   const closingRef = useRef(false)
   const [activeIdx, setActiveIdx] = useState(0)
   const [zoom, setZoom] = useState<ZoomState | null>(null)
@@ -181,18 +182,17 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const beginClose = () => {
     if (!isOpen || closingRef.current) return
 
-    const flipId = initialIndex === null ? null : `cert-${initialIndex}`
+    const flipId = activeIdx < projects.length ? `cert-${activeIdx}` : null
     const detailTarget = flipId
-      ? containerRef.current?.querySelector<HTMLElement>(`[data-flip-id="${flipId}"]`) ?? null
-      : null
-    const closeState = hasOpeningFlipRef.current && detailTarget
-      ? Flip.getState(detailTarget)
+      ? containerRef.current?.querySelector<HTMLElement>(`.certificate-detail-flip-target[data-flip-id="${flipId}"]`) ?? null
       : null
 
     closingRef.current = true
+    openingFlipPendingRef.current = false
     setIsClosing(true)
     openingFlipRef.current?.kill()
     openingFlipRef.current = null
+    if (detailTarget) gsap.set(detailTarget, { clearProps: 'all' })
     openingContentRef.current?.kill()
     openingContentRef.current = null
 
@@ -218,15 +218,21 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       ease: 'power2.in',
     })
 
-    if (closeState && flipId && detailTarget) {
+    if (hasOpeningFlipRef.current && flipId && detailTarget) {
       timeline.add(() => {
         timeline.pause()
         onCloseStartRef.current()
         closeRafRef.current = requestAnimationFrame(() => {
           closeRafRef.current = null
-          const gridTarget = document.querySelector<HTMLElement>(`.work-stage [data-flip-id="${flipId}"]`)
+          const gridTarget = document.querySelector<HTMLElement>(`.work-stage .certificate-grid-flip-target[data-flip-id="${flipId}"]`)
           if (!gridTarget) {
             console.error(`Unable to find the grid Flip target for ${flipId}`)
+            timeline.resume()
+            return
+          }
+
+          const gridState = captureCertificateFlipState(gridTarget)
+          if (!gridState) {
             timeline.resume()
             return
           }
@@ -236,15 +242,16 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
             elevatedGridRef.current = { element: gridStage, previousZIndex: gridStage.style.zIndex }
             gridStage.style.zIndex = '60'
           }
+          const fitTween = Flip.fit(gridTarget, detailTarget, { duration: 0, absolute: true, scale: true })
+          if (fitTween && 'progress' in fitTween) fitTween.progress(1)
           gsap.set(detailTarget, { autoAlpha: 0 })
-          timeline.add(Flip.from(closeState, {
-            targets: gridTarget,
-            duration: FLIP_DURATION,
-            ease: FLIP_EASE,
+          const flipTween = runCertificateFlip(gridState, gridTarget, {
+            direction: 'to',
             absolute: true,
-            scale: true,
             zIndex: 1000,
-          }))
+            onComplete: restoreGridLayer,
+          })
+          if (flipTween) timeline.add(flipTween)
           timeline.resume()
         })
       })
@@ -342,17 +349,18 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const credExpanded = !compact || hoverCred || !!zoom
 
   const scrollToPanel = (idx: number, behavior: ScrollBehavior = 'smooth') => {
+    if (openingFlipPendingRef.current) return
     const c = containerRef.current
     if (!c) return
     c.scrollTo({ left: idx * c.clientWidth, behavior })
   }
 
   const goNext = () => {
-    if (activeIdx < totalPanels - 1) scrollToPanel(activeIdx + 1)
+    if (!openingFlipPendingRef.current && activeIdx < totalPanels - 1) scrollToPanel(activeIdx + 1)
   }
 
   const goPrev = () => {
-    if (activeIdx > 0) scrollToPanel(activeIdx - 1)
+    if (!openingFlipPendingRef.current && activeIdx > 0) scrollToPanel(activeIdx - 1)
   }
 
   // On open or initialIndex change, position the selected panel before the first paint.
@@ -376,8 +384,9 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
     const targetIdx = initialIndex ?? 0
     hasOpeningFlipRef.current = !!flipState
+    openingFlipPendingRef.current = !!flipState
     const targetPanel = panelRefs.current[targetIdx]
-    const flipTarget = targetPanel?.querySelector<HTMLElement>(`[data-flip-id="cert-${targetIdx}"]`)
+    const flipTarget = targetPanel?.querySelector<HTMLElement>(`.certificate-detail-flip-target[data-flip-id="cert-${targetIdx}"]`)
     const contentTargets = [
       headerRef.current,
       credentialRef.current,
@@ -385,35 +394,51 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       footerRef.current,
     ].filter((el): el is HTMLElement => el !== null)
 
-    const flipTween = flipState && flipTarget
-      ? Flip.from(flipState, {
-          targets: flipTarget,
-          duration: FLIP_DURATION,
-          ease: FLIP_EASE,
-          absolute: true,
-          scale: true,
+    let flipTween: gsap.core.Timeline | null = null
+    let flipRaf = 0
+    if (flipState && flipTarget) {
+      flipRaf = requestAnimationFrame(() => {
+        const rect = flipTarget.getBoundingClientRect()
+        if (import.meta.env.DEV) console.log('flip rect', rect)
+        if (rect.width <= 0 || rect.height <= 0) {
+          console.error('Certificate detail Flip target has no measurable size', flipTarget, rect)
+          openingFlipPendingRef.current = false
+          onFlipComplete()
+          return
+        }
+        flipTween = runCertificateFlip(flipState, flipTarget, {
           onComplete: () => {
+            openingFlipPendingRef.current = false
             openingFlipRef.current = null
             onFlipComplete()
           },
         })
-      : null
-    openingFlipRef.current = flipTween
-
-    if (flipState && !flipTarget) onFlipComplete()
+        openingFlipRef.current = flipTween
+        if (!flipTween) {
+          openingFlipPendingRef.current = false
+          onFlipComplete()
+        }
+      })
+    } else if (flipState) {
+      openingFlipPendingRef.current = false
+      onFlipComplete()
+    } else {
+      openingFlipPendingRef.current = false
+    }
 
     const contentTween = gsap.from(contentTargets, {
       opacity: 0,
       y: 20,
       stagger: 0.05,
       duration: 0.4,
-      delay: flipTween ? 0.18 : 0,
+      delay: flipState && flipTarget ? 0.18 : 0,
       ease: 'power2.out',
       clearProps: 'opacity,transform',
     })
     openingContentRef.current = contentTween
 
     return () => {
+      if (flipRaf) cancelAnimationFrame(flipRaf)
       flipTween?.kill()
       contentTween.kill()
       if (openingFlipRef.current === flipTween) openingFlipRef.current = null
@@ -424,6 +449,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   useEffect(() => {
     if (isOpen) return
     closingRef.current = false
+    openingFlipPendingRef.current = false
     setIsClosing(false)
     closeTimelineRef.current?.kill()
     closeTimelineRef.current = null
@@ -513,6 +539,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       const dir = acc > 0 ? 1 : -1
       acc = 0
       const next = activeRef.current + dir
+      if (openingFlipPendingRef.current) return
       if (next < 0 || next > totalPanels - 1) return
 
       locked = true
@@ -563,10 +590,10 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         closeRequestRef.current()
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
-        if (activeIdx < totalPanels - 1) scrollToPanel(activeIdx + 1)
+        if (!openingFlipPendingRef.current && activeIdx < totalPanels - 1) scrollToPanel(activeIdx + 1)
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault()
-        if (activeIdx > 0) scrollToPanel(activeIdx - 1)
+        if (!openingFlipPendingRef.current && activeIdx > 0) scrollToPanel(activeIdx - 1)
       }
     }
 
@@ -577,10 +604,10 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   return (
     <div
       id="project-viewer-modal"
-      data-project-viewer-open={isOpen ? 'true' : 'false'}
-      className={`fixed inset-0 z-50 flex flex-col overflow-hidden bg-void transition-opacity duration-300 ${
+      className={`project-viewer fixed inset-0 min-h-[100dvh] z-50 flex flex-col overflow-hidden bg-void transition-opacity duration-300 ${
         isOpen ? `opacity-100 ${isClosing ? 'pointer-events-none' : ''}` : 'pointer-events-none opacity-0'
       }`}
+      data-project-viewer-open={isOpen ? 'true' : 'false'}
       aria-modal="true"
       role="dialog"
       aria-label="Project details viewer"
@@ -755,11 +782,14 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
               </TextScroller>
 
               {/* Right Column: Visual. Fixed on desktop, centred between the top bar and the nav bar. */}
-              <div className="pv-visual-col order-1 mx-auto w-full md:max-w-xl lg:order-2 lg:col-span-6 lg:mx-0 lg:flex lg:h-full lg:min-h-0 lg:max-w-none lg:flex-col lg:items-center lg:justify-center lg:pb-24 lg:pt-24">
+              <div className="pv-visual-col relative order-1 mx-auto w-full md:max-w-xl lg:order-2 lg:col-span-6 lg:mx-0 lg:flex lg:h-full lg:min-h-0 lg:max-w-none lg:flex-col lg:items-center lg:justify-center lg:pb-24 lg:pt-24">
                 <GlassCard
                   tilt
                   smooth
                   data-flip-id={isOpen && i === (initialIndex ?? activeIdx) ? `cert-${i}` : undefined}
+                  className={`certificate-detail-flip-target viewer-visual group relative aspect-[4/3] lg:aspect-[16/10] w-full shrink-0 overflow-hidden bg-[#0a0d1f] !rounded-3xl p-0 shadow-2xl border border-white/20 ${
+                    p.image ? 'cursor-zoom-in' : ''
+                  } ${zoom?.idx === i ? 'opacity-0' : ''}`}
                   data-cursor
                   role={p.image ? 'button' : undefined}
                   tabIndex={p.image ? 0 : undefined}
@@ -771,9 +801,6 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
                       openZoom(p, i, e.currentTarget)
                     }
                   }}
-                  className={`viewer-visual group relative aspect-[4/3] lg:aspect-[16/10] w-full shrink-0 overflow-hidden bg-[#0a0d1f] !rounded-3xl p-0 shadow-2xl border border-white/20 ${
-                    p.image ? 'cursor-zoom-in' : ''
-                  } ${zoom?.idx === i ? 'opacity-0' : ''}`}
                 >
                   <ProjectArt p={p} />
                 </GlassCard>
