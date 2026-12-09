@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { gsap, useGSAP } from '../lib/gsap'
+import { Flip, type CertificateFlipState } from '../lib/certificateFlip'
 import { resume } from '../data/resume'
 import ProjectArt from './ProjectArt'
 import { setHoveredProject } from '../lib/backdropStore'
 import { useReducedMotion } from '../lib/useMedia'
 
 interface ProjectsProps {
-  onOpenProject?: (index: number) => void
+  onOpenProject?: (index: number, flipState?: CertificateFlipState) => void
 }
 
 /* ───────── Carousel settings (all screen sizes) ───────── */
@@ -53,6 +54,15 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
   const active = Math.round(clamp(pos))        // the card that is (nearly) in the centre
   const onLast = active === LAST
 
+  const openProject = (index: number, certificateIndex?: number) => {
+    let flipState: CertificateFlipState | undefined
+    if (certificateIndex !== undefined) {
+      const source = stageRef.current?.querySelector<HTMLElement>(`[data-flip-id="cert-${certificateIndex}"]`)
+      if (source) flipState = Flip.getState(source)
+    }
+    onOpenProject?.(index, flipState)
+  }
+
   const go = (i: number) => setPos(clamp(Math.round(i)))
 
   // Tell the page backdrop which certificate is in the centre
@@ -71,7 +81,10 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
     else if (e.key === 'ArrowLeft') { e.preventDefault(); go(active - 1) }
     else if (e.key === 'Home') { e.preventDefault(); go(0) }
     else if (e.key === 'End') { e.preventDefault(); go(MAX) }
-    else if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); onOpenProject?.(active < LAST ? active : 0) }
+    else if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+      e.preventDefault()
+      openProject(active < LAST ? active : 0, active < LAST ? active : undefined)
+    }
   }
 
   /* ── Drag to scroll (mouse, pen and touch) ── */
@@ -180,7 +193,7 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
 
           const onCardClick = () => {
             if (suppress.current) { suppress.current = false; return }
-            if (isCenter) onOpenProject?.(isLast ? 0 : id) // the "View all" card opens the viewer at the first certificate
+            if (isCenter) openProject(isLast ? 0 : id, isLast ? undefined : id) // the "View all" card opens the viewer at the first certificate
             else if (Math.abs(id - active) === 1) go(id)
           }
 
@@ -222,7 +235,7 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
                     type="button"
                     data-cursor
                     tabIndex={isCenter ? 0 : -1}
-                    onClick={(e) => { e.stopPropagation(); if (!suppress.current) onOpenProject?.(0); suppress.current = false }}
+                    onClick={(e) => { e.stopPropagation(); if (!suppress.current) openProject(0); suppress.current = false }}
                     className="cert-viewall-chip mt-3 cursor-pointer rounded-full px-3 py-1 font-mono text-xs transition-transform duration-200 hover:scale-105"
                   >
                     {projects.length} certificates &amp; simulations
@@ -231,7 +244,7 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
                     type="button"
                     data-cursor
                     tabIndex={isCenter ? 0 : -1}
-                    onClick={(e) => { e.stopPropagation(); if (!suppress.current) onOpenProject?.(0); suppress.current = false }}
+                    onClick={(e) => { e.stopPropagation(); if (!suppress.current) openProject(0); suppress.current = false }}
                     className="btn mt-6"
                   >
                     View all
@@ -241,7 +254,10 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
               ) : (
                 /* ── Certificate card: image fills the card, name at the bottom ── */
                 <>
-                  <div className="relative min-h-0 flex-1 overflow-hidden bg-[#080c1a]">
+                  <div
+                    className="relative min-h-0 flex-1 overflow-hidden bg-[#080c1a]"
+                    data-flip-id={`cert-${id}`}
+                  >
                     {p!.image ? (
                       <img src={p!.image} alt={`${p!.title} certificate`} draggable={false} className="absolute inset-0 h-full w-full object-cover object-center" />
                     ) : (
@@ -301,7 +317,7 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
           type="button"
           data-cursor
           disabled={onLast}
-          onClick={() => { if (!onLast) onOpenProject?.(active) }}
+          onClick={() => { if (!onLast) openProject(active, active) }}
           className="cert-hint-btn group flex items-center gap-2 font-mono text-sm text-mist transition-colors enabled:hover:text-neon-soft disabled:cursor-default"
         >
           <span>{onLast ? 'Press the button to view all' : 'Click on the certificate to view details'}</span>

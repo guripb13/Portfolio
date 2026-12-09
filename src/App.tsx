@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ReactLenis, useLenis, type LenisRef } from 'lenis/react'
 import { gsap, ScrollTrigger } from './lib/gsap'
+import type { CertificateFlipState } from './lib/certificateFlip'
 import { useReducedMotion } from './lib/useMedia'
 import { markLayoutReady } from './lib/siteLoad'
 import CustomCursor from './components/CustomCursor'
@@ -25,6 +26,8 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
   const reduced = useReducedMotion()
   const [activeProject, setActiveProject] = useState<number | null>(null)
   const [viewerOpen, setViewerOpen] = useState(false)
+  const [certificateFlipState, setCertificateFlipState] = useState<CertificateFlipState | null>(null)
+  const openingProjectRef = useRef(false)
   const [pageHidden, setPageHidden] = useState(false)
   // Pending delayed steps of the open / close animation. Cancelled whenever a new one starts,
   // so a quick close-then-open (or open-then-close) can never apply a stale step.
@@ -55,9 +58,12 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
     }
   }, [cancelLater])
 
-  const handleOpenProject = (index: number) => {
+  const handleOpenProject = (index: number, flipState?: CertificateFlipState) => {
+    if (openingProjectRef.current || viewerOpen) return
+    openingProjectRef.current = true
     cancelLater()
     setActiveProject(index)
+    setCertificateFlipState(flipState ?? null)
     setViewerOpen(true)
     lenisRef.current?.lenis?.stop()
     // Hide page behind the viewer once open to keep animations lightweight
@@ -65,6 +71,8 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
   }
 
   const handleCloseViewer = () => {
+    openingProjectRef.current = false
+    setCertificateFlipState(null)
     cancelLater()
     setPageHidden(false)
     setViewerOpen(false)
@@ -76,6 +84,8 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
   }
 
   const handleContactFromViewer = () => {
+    openingProjectRef.current = false
+    setCertificateFlipState(null)
     cancelLater()
     setPageHidden(false)
     setViewerOpen(false)
@@ -126,6 +136,8 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
       <ProjectViewer
         initialIndex={activeProject}
         isOpen={viewerOpen}
+        flipState={certificateFlipState}
+        onFlipComplete={() => setCertificateFlipState(null)}
         onClose={handleCloseViewer}
         onContact={handleContactFromViewer}
       />

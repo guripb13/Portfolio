@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Flip, type CertificateFlipState } from '../lib/certificateFlip'
+import { gsap } from '../lib/gsap'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
 import ProjectArt from './ProjectArt'
@@ -7,6 +9,8 @@ import ImageLightbox, { type ZoomState } from './ImageLightbox'
 interface ProjectViewerProps {
   initialIndex: number | null
   isOpen: boolean
+  flipState: CertificateFlipState | null
+  onFlipComplete: () => void
   onClose: () => void
   onContact: () => void
 }
@@ -111,9 +115,12 @@ const LANDSCAPE_CSS = `
 }
 `
 
-export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact }: ProjectViewerProps) {
+export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipComplete, onClose, onContact }: ProjectViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const panelRefs = useRef<(HTMLElement | null)[]>([])
+  const headerRef = useRef<HTMLElement>(null)
+  const credentialRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLElement>(null)
   const [activeIdx, setActiveIdx] = useState(0)
   const [zoom, setZoom] = useState<ZoomState | null>(null)
   const [closeZoomReq, setCloseZoomReq] = useState(0)
@@ -249,23 +256,62 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
     if (activeIdx > 0) scrollToPanel(activeIdx - 1)
   }
 
-  // On open or initialIndex change, jump to selected project
-  useEffect(() => {
+  // On open or initialIndex change, position the selected panel before the first paint.
+  useLayoutEffect(() => {
     if (!isOpen) return
     const targetIdx = initialIndex ?? 0
     setActiveIdx(targetIdx)
-    // Small timeout to allow DOM to layout after slide-in
-    const timer = setTimeout(() => {
-      scrollToPanel(targetIdx, 'instant' as ScrollBehavior)
-      panelRefs.current.forEach((el) => {
-        if (el) {
-          el.scrollTop = 0
-          const textScroll = el.querySelector('.viewer-text-scroll')
-          if (textScroll) textScroll.scrollTop = 0
-        }
-      })
-    }, 20)
-    return () => clearTimeout(timer)
+    const container = containerRef.current
+    if (container) container.scrollLeft = targetIdx * container.clientWidth
+    panelRefs.current.forEach((el) => {
+      if (el) {
+        el.scrollTop = 0
+        const textScroll = el.querySelector('.viewer-text-scroll')
+        if (textScroll) textScroll.scrollTop = 0
+      }
+    })
+  }, [isOpen, initialIndex])
+
+  useLayoutEffect(() => {
+    if (!isOpen) return
+
+    const targetIdx = initialIndex ?? 0
+    const targetPanel = panelRefs.current[targetIdx]
+    const flipTarget = targetPanel?.querySelector<HTMLElement>(`[data-flip-id="cert-${targetIdx}"]`)
+    const contentTargets = [
+      headerRef.current,
+      credentialRef.current,
+      ...(targetPanel ? Array.from(targetPanel.querySelectorAll<HTMLElement>('.project-detail-content > *')) : []),
+      footerRef.current,
+    ].filter((el): el is HTMLElement => el !== null)
+
+    const flipTween = flipState && flipTarget
+      ? Flip.from(flipState, {
+          targets: flipTarget,
+          duration: 0.65,
+          ease: 'power2.inOut',
+          absolute: true,
+          scale: true,
+          onComplete: onFlipComplete,
+        })
+      : null
+
+    if (flipState && !flipTarget) onFlipComplete()
+
+    const contentTween = gsap.from(contentTargets, {
+      opacity: 0,
+      y: 20,
+      stagger: 0.05,
+      duration: 0.4,
+      delay: flipTween ? 0.18 : 0,
+      ease: 'power2.out',
+      clearProps: 'opacity,transform',
+    })
+
+    return () => {
+      flipTween?.kill()
+      contentTween.kill()
+    }
   }, [isOpen, initialIndex])
 
   // Reset scroll when activeIdx changes
@@ -364,7 +410,7 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
     }
   }, [isOpen, totalPanels])
 
-  // Each time the viewer opens: show full buttons, and start listening for the user's first scroll after the slide-in
+  // Each time the viewer opens: show full buttons, and start listening after the opening transition
   useEffect(() => {
     if (!isOpen) {
       armedRef.current = false
@@ -375,7 +421,7 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
     return () => clearTimeout(t)
   }, [isOpen])
 
-  // First scroll of anything inside the viewer (slide between certificates OR the text column) -> compact buttons
+  // First scroll of anything inside the viewer (switching certificates OR the text column) -> compact buttons
   useEffect(() => {
     const container = containerRef.current
     if (!container || !isOpen) return
@@ -413,8 +459,8 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
     <div
       id="project-viewer-modal"
       data-project-viewer-open={isOpen ? 'true' : 'false'}
-      className={`fixed inset-0 z-50 flex flex-col overflow-hidden bg-void transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-        isOpen ? 'translate-x-0' : 'translate-x-full pointer-events-none'
+      className={`fixed inset-0 z-50 flex flex-col overflow-hidden bg-void transition-opacity duration-300 ${
+        isOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
       }`}
       aria-modal="true"
       role="dialog"
@@ -431,7 +477,7 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
       />
 
       {/* Top bar: Close (left) + project number (centre). Lives OUTSIDE the scrolling track, so it never moves. */}
-      <header className="pv-header relative z-20 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 sm:px-6 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:px-12 md:py-6 lg:px-20">
+      <header ref={headerRef} className="pv-header relative z-20 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 sm:px-6 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:px-12 md:py-6 lg:px-20">
         <div className="justify-self-start">
           <button
             type="button"
@@ -471,7 +517,7 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
       </header>
 
       {/* Show credential: top-right. Sits above the enlarged-image overlay, so it stays visible and clickable. */}
-      <div className="pv-cred pointer-events-none absolute right-4 top-3 z-40 sm:right-6 md:right-12 md:top-6 lg:right-20">
+      <div ref={credentialRef} className="pv-cred pointer-events-none absolute right-4 top-3 z-40 sm:right-6 md:right-12 md:top-6 lg:right-20">
         <a
           href={credentialUrl || undefined}
           target="_blank"
@@ -534,7 +580,7 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
             <div className="pv-grid mx-auto my-auto grid w-full max-w-7xl items-start gap-8 lg:my-0 lg:h-full lg:grid-cols-12 lg:grid-rows-1 lg:items-stretch lg:gap-14">
               {/* Left Column: Details. On desktop ONLY this column scrolls (text), the image stays put. */}
               <TextScroller>
-                <div className="pv-textinner lg:my-auto">
+                <div className="pv-textinner project-detail-content lg:my-auto">
                   <p className="pv-kicker text-xs sm:text-sm font-medium tracking-wide uppercase text-neon-soft">
                     {p.year} &bull; {p.role}
                   </p>
@@ -594,6 +640,7 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
                 <GlassCard
                   tilt
                   smooth
+                  data-flip-id={isOpen && i === (initialIndex ?? activeIdx) ? `cert-${i}` : undefined}
                   data-cursor
                   role={p.image ? 'button' : undefined}
                   tabIndex={p.image ? 0 : undefined}
@@ -663,7 +710,7 @@ export default function ProjectViewer({ initialIndex, isOpen, onClose, onContact
         </section>
       </div>
 
-      <footer className="pv-footer relative shrink-0 md:absolute md:inset-x-0 md:bottom-6 z-20 px-4 lg:px-20 pointer-events-none pb-4 md:pb-0">
+      <footer ref={footerRef} className="pv-footer relative shrink-0 md:absolute md:inset-x-0 md:bottom-6 z-20 px-4 lg:px-20 pointer-events-none pb-4 md:pb-0">
         <div className="pv-footer-inner mx-auto w-full max-w-7xl lg:grid lg:grid-cols-12 lg:gap-14">
           <div
             className={`viewer-controls-bar pv-controls w-full flex items-center justify-center gap-3 lg:col-start-7 lg:col-span-6 ${
