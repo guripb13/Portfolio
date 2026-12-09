@@ -25,6 +25,8 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
   const lenisRef = useRef<LenisRef>(null)
   const reduced = useReducedMotion()
   const [activeProject, setActiveProject] = useState<number | null>(null)
+  // Approach (a): keep the carousel synced during navigation, avoiding a correction delay on Close.
+  const [carouselActiveIndex, setCarouselActiveIndex] = useState<number | null>(null)
   const [viewerOpen, setViewerOpen] = useState(false)
   const [certificateFlipState, setCertificateFlipState] = useState<CertificateFlipState | null>(null)
   const openingProjectRef = useRef(false)
@@ -63,6 +65,7 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
     openingProjectRef.current = true
     cancelLater()
     setActiveProject(index)
+    setCarouselActiveIndex(index)
     setCertificateFlipState(flipState ?? null)
     setViewerOpen(true)
     lenisRef.current?.lenis?.stop()
@@ -129,7 +132,7 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
         <main>
           <Hero isAppLoaded={isAppLoaded} />
           <About />
-          <Projects onOpenProject={handleOpenProject} />
+          <Projects onOpenProject={handleOpenProject} syncActiveIndex={carouselActiveIndex} />
           <Timeline />
           <Contact />
         </main>
@@ -144,6 +147,7 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
         onCloseStart={handleCloseViewerStart}
         onClose={handleCloseViewer}
         onContact={handleContactFromViewer}
+        onActiveIndexChange={setCarouselActiveIndex}
       />
     </ReactLenis>
   )

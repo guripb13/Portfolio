@@ -19,6 +19,7 @@ interface ProjectViewerProps {
   onCloseStart: () => void
   onClose: () => void
   onContact: () => void
+  onActiveIndexChange: (idx: number) => void
 }
 
 function TextScroller({ children }: { children: ReactNode }) {
@@ -119,7 +120,7 @@ const LANDSCAPE_CSS = `
 }
 `
 
-export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipComplete, onCloseStart, onClose, onContact }: ProjectViewerProps) {
+export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipComplete, onCloseStart, onClose, onContact, onActiveIndexChange }: ProjectViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const panelRefs = useRef<(HTMLElement | null)[]>([])
   const openingTimelineRef = useRef<gsap.core.Timeline | null>(null)
@@ -259,7 +260,6 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
           zIndex: 1000,
           onComplete: () => {
             setFlipInProgress(false)
-            restoreGridLayer()
           },
         })
         if (flipTween) {
@@ -365,7 +365,9 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
   const showPanel = (idx: number) => {
     if (openingFlipPendingRef.current) return
-    setActiveIdx(Math.max(0, Math.min(totalPanels - 1, idx)))
+    const nextIdx = Math.max(0, Math.min(totalPanels - 1, idx))
+    setActiveIdx(nextIdx)
+    onActiveIndexChange(nextIdx)
   }
 
   const goNext = () => {
@@ -381,6 +383,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     if (!isOpen) return
     const targetIdx = initialIndex ?? 0
     setActiveIdx(targetIdx)
+    onActiveIndexChange(targetIdx)
     panelRefs.current.forEach((el) => {
       if (el) {
         el.scrollTop = 0
@@ -388,7 +391,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         if (textScroll) textScroll.scrollTop = 0
       }
     })
-  }, [isOpen, initialIndex])
+  }, [isOpen, initialIndex, onActiveIndexChange])
 
   useLayoutEffect(() => {
     if (!isOpen) return
@@ -510,7 +513,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     setFlipInProgress(false)
     closeTimelineRef.current?.kill()
     closeTimelineRef.current = null
-    restoreGridLayer()
+    if (elevatedGridRef.current) restoreGridLayer()
     if (closeRafRef.current !== null) cancelAnimationFrame(closeRafRef.current)
     closeRafRef.current = null
   }, [isOpen])

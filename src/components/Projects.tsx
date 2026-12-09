@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gsap, useGSAP } from '../lib/gsap'
 import { captureCertificateFlipState, type CertificateFlipState } from '../lib/certificateFlip'
 import { resume } from '../data/resume'
@@ -8,6 +8,7 @@ import { useReducedMotion } from '../lib/useMedia'
 
 interface ProjectsProps {
   onOpenProject?: (index: number, flipState?: CertificateFlipState) => void
+  syncActiveIndex?: number | null
 }
 
 /* ───────── Carousel settings (all screen sizes) ───────── */
@@ -33,7 +34,7 @@ const ArrowIcon = ({ dir }: { dir: 'l' | 'r' }) => (
  * - The neighbour cards are see-through (not darker), so they seem to sit behind the centre card; the left and right ends fade and blur softly.
  * - The last card of the flow is "View all certificates". Clicking anywhere on it opens the full viewer from the start.
  */
-function CertCarousel({ onOpenProject }: ProjectsProps) {
+function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const projects = resume.projects
   const total = projects.length + 1 // every certificate + the closing "view all" card
   const LAST = projects.length
@@ -42,6 +43,7 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
 
   const [pos, setPos] = useState(0)            // which card is in the centre; fractional while dragging (1.5 = halfway between card 1 and 2)
   const [dragging, setDragging] = useState(false)
+  const [syncing, setSyncing] = useState(false)
 
   const posRef = useRef(0)
   posRef.current = pos
@@ -64,6 +66,15 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
   }
 
   const go = (i: number) => setPos(clamp(Math.round(i)))
+
+  useLayoutEffect(() => {
+    if (syncActiveIndex === null || syncActiveIndex === undefined) return
+    // The grid is behind the viewer; jump directly so Close never captures a mid-transition position.
+    setSyncing(true)
+    go(syncActiveIndex)
+    const frame = requestAnimationFrame(() => setSyncing(false))
+    return () => cancelAnimationFrame(frame)
+  }, [syncActiveIndex])
 
   // Tell the page backdrop which certificate is in the centre
   useEffect(() => {
@@ -156,7 +167,7 @@ function CertCarousel({ onOpenProject }: ProjectsProps) {
       opacity,
       zIndex: Math.round(50 - abs * 10),
       pointerEvents: abs < 1.5 ? 'auto' : 'none',
-      transition: dragging || reduced ? 'none' : 'transform 700ms var(--ease-out-expo), opacity 450ms ease, box-shadow 550ms ease, border-color 550ms ease',
+      transition: dragging || syncing || reduced ? 'none' : 'transform 700ms var(--ease-out-expo), opacity 450ms ease, box-shadow 550ms ease, border-color 550ms ease',
       willChange: 'transform',
     }
   }
@@ -421,7 +432,7 @@ ${BLUR_CSS}
  * Work section.
  * - Every device (phone, tablet, desktop): the same drag / swipe-to-scroll certificate flow above.
  */
-export default function Projects({ onOpenProject }: ProjectsProps) {
+export default function Projects({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const root = useRef<HTMLElement>(null)
 
   useGSAP(() => {
@@ -453,7 +464,7 @@ export default function Projects({ onOpenProject }: ProjectsProps) {
         </div>
 
         {/* Horizontal certificate flow (all devices) */}
-        <CertCarousel onOpenProject={onOpenProject} />
+        <CertCarousel onOpenProject={onOpenProject} syncActiveIndex={syncActiveIndex} />
       </div>
     </section>
   )
