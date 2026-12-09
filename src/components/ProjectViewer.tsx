@@ -135,6 +135,12 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const [zoom, setZoom] = useState<ZoomState | null>(null)
   const [closeZoomReq, setCloseZoomReq] = useState(0)
   const [isClosing, setIsClosing] = useState(false)
+  // True only while the certificate image is actually mid-Flip (open or close).
+  // The GlassCard's pointer-tilt is disabled during this window so it can't add
+  // an unwanted rotation to the same transform the Flip morph is animating —
+  // otherwise clearProps('all') at the end of the Flip can snap that rotation
+  // off abruptly, which reads as a little extra "slide/pop" right as it lands.
+  const [flipInProgress, setFlipInProgress] = useState(false)
 
   // Header buttons: icon-only after the first scroll, text returns on hover / while an image is enlarged
   const [compact, setCompact] = useState(false)
@@ -246,15 +252,21 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         const fitTween = Flip.fit(gridTarget, detailTarget, { duration: 0, absolute: true, scale: true })
         if (fitTween && 'progress' in fitTween) fitTween.progress(1)
         gsap.set(detailTarget, { autoAlpha: 0 })
+        setFlipInProgress(true)
         const flipTween = runCertificateFlip(gridState, gridTarget, {
           direction: 'to',
           absolute: true,
           zIndex: 1000,
-          onComplete: restoreGridLayer,
+          onComplete: () => {
+            setFlipInProgress(false)
+            restoreGridLayer()
+          },
         })
         if (flipTween) {
           const flipStart = Math.max(0, contentDuration + contentStagger * Math.max(0, contentTargets.length - 1) - 0.15)
           timeline.add(flipTween, flipStart)
+        } else {
+          setFlipInProgress(false)
         }
         timeline.play()
       })
@@ -428,12 +440,17 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
           startTimeline(null)
           return
         }
+        setFlipInProgress(true)
         const flipTween = runCertificateFlip(flipState, flipTarget, {
-          onComplete: onFlipComplete,
+          onComplete: () => {
+            setFlipInProgress(false)
+            onFlipComplete()
+          },
         })
         if (flipTween) {
           startTimeline(flipTween)
         } else {
+          setFlipInProgress(false)
           onFlipComplete()
           startTimeline(null)
         }
@@ -462,8 +479,11 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
     contentPanelIdxRef.current = activeIdx
     const panel = panelRefs.current[activeIdx]
+    // Include the certificate image (.certificate-detail-flip-target) here too — without
+    // this it was the only thing on the panel with no transition at all on Next/Prev,
+    // hard-cutting in while the text faded, which reads as a jarring leftover "snap".
     const contentTargets = panel
-      ? Array.from(panel.querySelectorAll<HTMLElement>('.project-detail-content > *'))
+      ? Array.from(panel.querySelectorAll<HTMLElement>('.project-detail-content > *, .certificate-detail-flip-target'))
       : []
     if (!contentTargets.length) return
 
@@ -487,6 +507,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     closingRef.current = false
     openingFlipPendingRef.current = false
     setIsClosing(false)
+    setFlipInProgress(false)
     closeTimelineRef.current?.kill()
     closeTimelineRef.current = null
     restoreGridLayer()
@@ -823,7 +844,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
               {/* Right Column: Visual. Fixed on desktop, centred between the top bar and the nav bar. */}
               <div className="pv-visual-col relative order-1 mx-auto w-full md:max-w-xl lg:order-2 lg:col-span-6 lg:mx-0 lg:flex lg:h-full lg:min-h-0 lg:max-w-none lg:flex-col lg:items-center lg:justify-center lg:pb-24 lg:pt-24">
                 <GlassCard
-                  tilt
+                  tilt={!flipInProgress}
                   smooth
                   data-flip-id={isOpen && i === (flipState ? initialIndex : activeIdx) ? `cert-${i}` : undefined}
                   className={`certificate-detail-flip-target viewer-visual group relative aspect-[4/3] lg:aspect-[16/10] w-full shrink-0 overflow-hidden bg-[#0a0d1f] !rounded-3xl p-0 shadow-2xl border border-white/20 ${
