@@ -1071,21 +1071,6 @@ html[data-theme="light"] .skip-link {
   color: #ffffff;
 }
 
-/* Project viewer: on desktop, smoothly slide the bottom controls to the horizontal center on the last conclusion panel */
-@media (min-width: 1024px) {
-  .viewer-controls-bar {
-    transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  .viewer-controls-bar.is-centered {
-    transform: translateX(calc(-50% - 1.75rem));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .viewer-controls-bar {
-    transition: none !important;
-  }
-}
-
 /* Mobile: subtle ambient aura opacity */
 @media (max-width: 767px) {
   .gemini-aura-ambient {

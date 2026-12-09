@@ -26,7 +26,6 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
   const reduced = useReducedMotion()
   const [activeProject, setActiveProject] = useState<number | null>(null)
   const [viewerOpen, setViewerOpen] = useState(false)
-  const [viewerClosing, setViewerClosing] = useState(false)
   const [certificateFlipState, setCertificateFlipState] = useState<CertificateFlipState | null>(null)
   const openingProjectRef = useRef(false)
   const [pageHidden, setPageHidden] = useState(false)
@@ -76,7 +75,6 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
     setCertificateFlipState(null)
     cancelLater()
     setPageHidden(false)
-    setViewerClosing(false)
     setViewerOpen(false)
     lenisRef.current?.lenis?.start()
     later(() => {
@@ -88,7 +86,6 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
   const handleCloseViewerStart = () => {
     cancelLater()
     setPageHidden(false)
-    setViewerClosing(true)
   }
 
   const handleContactFromViewer = () => {
@@ -96,7 +93,6 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
     setCertificateFlipState(null)
     cancelLater()
     setPageHidden(false)
-    setViewerClosing(false)
     setViewerOpen(false)
     lenisRef.current?.lenis?.start()
     later(() => {
@@ -125,17 +121,10 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
       {/* Top Fixed Sticky Navbar */}
       <Navbar isHidden={viewerOpen || !isAppLoaded} />
 
-      {/* Main page wrapper that slides left when viewer opens */}
+      {/* Keep the page in place behind the project viewer. */}
       <div
-        className={`w-full min-h-screen transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          viewerOpen && !viewerClosing ? '-translate-x-[25%]' : ''
-        } ${
-          viewerOpen ? 'pointer-events-none' : ''
-        }`}
-        style={{
-          visibility: pageHidden ? 'hidden' : undefined,
-          transitionDuration: viewerClosing ? '0ms' : undefined,
-        }}
+        className={`w-full min-h-screen ${viewerOpen ? 'pointer-events-none' : ''}`}
+        style={pageHidden ? { visibility: 'hidden' } : undefined}
       >
         <main>
           <Hero isAppLoaded={isAppLoaded} />
@@ -146,7 +135,7 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
         </main>
       </div>
 
-      {/* Horizontal Project Viewer */}
+      {/* Project Viewer */}
       <ProjectViewer
         initialIndex={activeProject}
         isOpen={viewerOpen}

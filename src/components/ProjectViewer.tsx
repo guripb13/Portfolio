@@ -6,6 +6,11 @@ import GlassCard from './GlassCard'
 import ProjectArt from './ProjectArt'
 import ImageLightbox, { type ZoomState } from './ImageLightbox'
 
+/*
+ * Removed page-wrapper translateX, smooth panel scrolling/snap, content y-offset
+ * tweens, hint/credential translate classes, and the centered-control translateX
+ * transition. Reveals use image Flip and text fade/scale only.
+ */
 interface ProjectViewerProps {
   initialIndex: number | null
   isOpen: boolean
@@ -57,8 +62,8 @@ function TextScroller({ children }: { children: ReactNode }) {
         tabIndex={more ? 0 : -1}
         aria-hidden={!more}
         aria-label="Scroll down for more"
-        className={`pv-hint absolute bottom-8 left-1/2 z-10 hidden h-10 w-10 -translate-x-1/2 items-center justify-center !rounded-full bg-transparent p-0 text-neon-soft transition-all duration-300 lg:flex ${
-          more ? 'translate-y-0 cursor-pointer opacity-100' : 'pointer-events-none translate-y-2 opacity-0'
+        className={`pv-hint absolute bottom-8 left-1/2 z-10 -ml-5 hidden h-10 w-10 items-center justify-center !rounded-full bg-transparent p-0 text-neon-soft transition-opacity duration-300 lg:flex ${
+          more ? 'cursor-pointer opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
         <svg
@@ -104,9 +109,7 @@ const LANDSCAPE_CSS = `
   .pv-footer{position:absolute !important;left:0;right:0;bottom:.5rem !important;padding:0 1.25rem !important}
   .pv-footer-inner{display:grid !important;grid-template-columns:repeat(12,minmax(0,1fr));gap:1.5rem}
   .pv-controls{grid-column:7 / span 6 !important}
-  .viewer-controls-bar{transition:transform .5s cubic-bezier(.16,1,.3,1)}
   .viewer-controls-bar nav button{white-space:nowrap} /* keeps "← Prev" and "Next →" on one line */
-  .viewer-controls-bar.is-centered{transform:translateX(calc(-50% - .75rem))}
   .pv-close{overflow-y:auto !important;padding:3.25rem 2.5rem .75rem !important} /* 2.5rem left + right keeps the conclusion card off the screen edges */
   .pv-close-card{padding:1.1rem 1.5rem !important}
   .pv-close-card h2{font-size:1.4rem !important;margin-top:.6rem !important}
@@ -119,14 +122,12 @@ const LANDSCAPE_CSS = `
 export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipComplete, onCloseStart, onClose, onContact }: ProjectViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const panelRefs = useRef<(HTMLElement | null)[]>([])
-  const headerRef = useRef<HTMLElement>(null)
-  const credentialRef = useRef<HTMLDivElement>(null)
-  const footerRef = useRef<HTMLElement>(null)
-  const openingFlipRef = useRef<gsap.core.Timeline | null>(null)
-  const openingContentRef = useRef<gsap.core.Tween | null>(null)
+  const openingTimelineRef = useRef<gsap.core.Timeline | null>(null)
+  const openingFlipRafRef = useRef<number | null>(null)
   const closeTimelineRef = useRef<gsap.core.Timeline | null>(null)
   const closeRafRef = useRef<number | null>(null)
   const elevatedGridRef = useRef<{ element: HTMLElement; previousZIndex: string } | null>(null)
+  const contentPanelIdxRef = useRef<number | null>(null)
   const hasOpeningFlipRef = useRef(false)
   const openingFlipPendingRef = useRef(false)
   const closingRef = useRef(false)
@@ -190,11 +191,11 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     closingRef.current = true
     openingFlipPendingRef.current = false
     setIsClosing(true)
-    openingFlipRef.current?.kill()
-    openingFlipRef.current = null
+    if (openingFlipRafRef.current !== null) cancelAnimationFrame(openingFlipRafRef.current)
+    openingFlipRafRef.current = null
+    openingTimelineRef.current?.kill()
+    openingTimelineRef.current = null
     if (detailTarget) gsap.set(detailTarget, { clearProps: 'all' })
-    openingContentRef.current?.kill()
-    openingContentRef.current = null
 
     const activePanel = panelRefs.current[activeIdx]
     const contentTargets = activePanel
@@ -210,54 +211,56 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     })
     closeTimelineRef.current = timeline
 
+    const contentDuration = 0.3
+    const contentStagger = 0.03
     timeline.to(contentTargets, {
       opacity: 0,
-      y: -20,
-      stagger: 0.04,
-      duration: 0.3,
+      scale: 0.96,
+      stagger: contentStagger,
+      duration: contentDuration,
       ease: 'power2.in',
-    })
+    }, 0)
 
     if (hasOpeningFlipRef.current && flipId && detailTarget) {
-      timeline.add(() => {
-        timeline.pause()
-        onCloseStartRef.current()
-        closeRafRef.current = requestAnimationFrame(() => {
-          closeRafRef.current = null
-          const gridTarget = document.querySelector<HTMLElement>(`.work-stage .certificate-grid-flip-target[data-flip-id="${flipId}"]`)
-          if (!gridTarget) {
-            console.error(`Unable to find the grid Flip target for ${flipId}`)
-            timeline.resume()
-            return
-          }
+      onCloseStartRef.current()
+      closeRafRef.current = requestAnimationFrame(() => {
+        closeRafRef.current = null
+        const gridTarget = document.querySelector<HTMLElement>(`.work-stage .certificate-grid-flip-target[data-flip-id="${flipId}"]`)
+        if (!gridTarget) {
+          console.error(`Unable to find the grid Flip target for ${flipId}`)
+          timeline.play()
+          return
+        }
 
-          const gridState = captureCertificateFlipState(gridTarget)
-          if (!gridState) {
-            timeline.resume()
-            return
-          }
+        const gridState = captureCertificateFlipState(gridTarget)
+        if (!gridState) {
+          timeline.play()
+          return
+        }
 
-          const gridStage = gridTarget.closest<HTMLElement>('.work-stage')
-          if (gridStage) {
-            elevatedGridRef.current = { element: gridStage, previousZIndex: gridStage.style.zIndex }
-            gridStage.style.zIndex = '60'
-          }
-          const fitTween = Flip.fit(gridTarget, detailTarget, { duration: 0, absolute: true, scale: true })
-          if (fitTween && 'progress' in fitTween) fitTween.progress(1)
-          gsap.set(detailTarget, { autoAlpha: 0 })
-          const flipTween = runCertificateFlip(gridState, gridTarget, {
-            direction: 'to',
-            absolute: true,
-            zIndex: 1000,
-            onComplete: restoreGridLayer,
-          })
-          if (flipTween) timeline.add(flipTween)
-          timeline.resume()
+        const gridStage = gridTarget.closest<HTMLElement>('.work-stage')
+        if (gridStage) {
+          elevatedGridRef.current = { element: gridStage, previousZIndex: gridStage.style.zIndex }
+          gridStage.style.zIndex = '60'
+        }
+        const fitTween = Flip.fit(gridTarget, detailTarget, { duration: 0, absolute: true, scale: true })
+        if (fitTween && 'progress' in fitTween) fitTween.progress(1)
+        gsap.set(detailTarget, { autoAlpha: 0 })
+        const flipTween = runCertificateFlip(gridState, gridTarget, {
+          direction: 'to',
+          absolute: true,
+          zIndex: 1000,
+          onComplete: restoreGridLayer,
         })
+        if (flipTween) {
+          const flipStart = Math.max(0, contentDuration + contentStagger * Math.max(0, contentTargets.length - 1) - 0.15)
+          timeline.add(flipTween, flipStart)
+        }
+        timeline.play()
       })
+    } else {
+      timeline.play()
     }
-
-    timeline.play()
   }
   closeRequestRef.current = beginClose
 
@@ -348,19 +351,17 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const closeExpanded = !compact || hoverClose
   const credExpanded = !compact || hoverCred || !!zoom
 
-  const scrollToPanel = (idx: number, behavior: ScrollBehavior = 'smooth') => {
+  const showPanel = (idx: number) => {
     if (openingFlipPendingRef.current) return
-    const c = containerRef.current
-    if (!c) return
-    c.scrollTo({ left: idx * c.clientWidth, behavior })
+    setActiveIdx(Math.max(0, Math.min(totalPanels - 1, idx)))
   }
 
   const goNext = () => {
-    if (!openingFlipPendingRef.current && activeIdx < totalPanels - 1) scrollToPanel(activeIdx + 1)
+    if (activeIdx < totalPanels - 1) showPanel(activeIdx + 1)
   }
 
   const goPrev = () => {
-    if (!openingFlipPendingRef.current && activeIdx > 0) scrollToPanel(activeIdx - 1)
+    if (activeIdx > 0) showPanel(activeIdx - 1)
   }
 
   // On open or initialIndex change, position the selected panel before the first paint.
@@ -368,8 +369,6 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     if (!isOpen) return
     const targetIdx = initialIndex ?? 0
     setActiveIdx(targetIdx)
-    const container = containerRef.current
-    if (container) container.scrollLeft = targetIdx * container.clientWidth
     panelRefs.current.forEach((el) => {
       if (el) {
         el.scrollTop = 0
@@ -384,67 +383,104 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
     const targetIdx = initialIndex ?? 0
     hasOpeningFlipRef.current = !!flipState
-    openingFlipPendingRef.current = !!flipState
+    openingFlipPendingRef.current = true
+    contentPanelIdxRef.current = targetIdx
     const targetPanel = panelRefs.current[targetIdx]
     const flipTarget = targetPanel?.querySelector<HTMLElement>(`.certificate-detail-flip-target[data-flip-id="cert-${targetIdx}"]`)
-    const contentTargets = [
-      headerRef.current,
-      credentialRef.current,
-      ...(targetPanel ? Array.from(targetPanel.querySelectorAll<HTMLElement>('.project-detail-content > *')) : []),
-      footerRef.current,
-    ].filter((el): el is HTMLElement => el !== null)
+    const contentTargets = targetPanel
+      ? Array.from(targetPanel.querySelectorAll<HTMLElement>('.project-detail-content > *'))
+      : []
+    let timeline: gsap.core.Timeline | null = null
 
-    let flipTween: gsap.core.Timeline | null = null
-    let flipRaf = 0
+    const startTimeline = (flipTween: gsap.core.Timeline | null) => {
+      timeline = gsap.timeline({
+        onComplete: () => { openingFlipPendingRef.current = false },
+      })
+      if (flipTween) timeline.add(flipTween, 0)
+      if (contentTargets.length) {
+        timeline.fromTo(
+          contentTargets,
+          { opacity: 0, scale: 0.96 },
+          {
+            opacity: 1,
+            scale: 1,
+            duration: 0.45,
+            stagger: 0.04,
+            ease: 'power2.out',
+            clearProps: 'opacity,transform',
+          },
+          flipTween ? '-=0.35' : 0,
+        )
+      } else if (!flipTween) {
+        openingFlipPendingRef.current = false
+      }
+      openingTimelineRef.current = timeline
+    }
+
     if (flipState && flipTarget) {
-      flipRaf = requestAnimationFrame(() => {
+      openingFlipRafRef.current = requestAnimationFrame(() => {
+        openingFlipRafRef.current = null
         const rect = flipTarget.getBoundingClientRect()
         if (import.meta.env.DEV) console.log('flip rect', rect)
         if (rect.width <= 0 || rect.height <= 0) {
           console.error('Certificate detail Flip target has no measurable size', flipTarget, rect)
-          openingFlipPendingRef.current = false
           onFlipComplete()
+          startTimeline(null)
           return
         }
-        flipTween = runCertificateFlip(flipState, flipTarget, {
-          onComplete: () => {
-            openingFlipPendingRef.current = false
-            openingFlipRef.current = null
-            onFlipComplete()
-          },
+        const flipTween = runCertificateFlip(flipState, flipTarget, {
+          onComplete: onFlipComplete,
         })
-        openingFlipRef.current = flipTween
-        if (!flipTween) {
-          openingFlipPendingRef.current = false
+        if (flipTween) {
+          startTimeline(flipTween)
+        } else {
           onFlipComplete()
+          startTimeline(null)
         }
       })
     } else if (flipState) {
-      openingFlipPendingRef.current = false
       onFlipComplete()
+      startTimeline(null)
     } else {
-      openingFlipPendingRef.current = false
+      startTimeline(null)
     }
-
-    const contentTween = gsap.from(contentTargets, {
-      opacity: 0,
-      y: 20,
-      stagger: 0.05,
-      duration: 0.4,
-      delay: flipState && flipTarget ? 0.18 : 0,
-      ease: 'power2.out',
-      clearProps: 'opacity,transform',
-    })
-    openingContentRef.current = contentTween
 
     return () => {
-      if (flipRaf) cancelAnimationFrame(flipRaf)
-      flipTween?.kill()
-      contentTween.kill()
-      if (openingFlipRef.current === flipTween) openingFlipRef.current = null
-      if (openingContentRef.current === contentTween) openingContentRef.current = null
+      if (openingFlipRafRef.current !== null) cancelAnimationFrame(openingFlipRafRef.current)
+      openingFlipRafRef.current = null
+      timeline?.kill()
+      if (openingTimelineRef.current === timeline) openingTimelineRef.current = null
     }
   }, [isOpen, initialIndex])
+
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      contentPanelIdxRef.current = null
+      return
+    }
+    if (openingFlipPendingRef.current || closingRef.current || activeIdx === contentPanelIdxRef.current) return
+
+    contentPanelIdxRef.current = activeIdx
+    const panel = panelRefs.current[activeIdx]
+    const contentTargets = panel
+      ? Array.from(panel.querySelectorAll<HTMLElement>('.project-detail-content > *'))
+      : []
+    if (!contentTargets.length) return
+
+    const timeline = gsap.timeline().fromTo(
+      contentTargets,
+      { opacity: 0, scale: 0.96 },
+      {
+        opacity: 1,
+        scale: 1,
+        duration: 0.4,
+        stagger: 0.04,
+        ease: 'power2.out',
+        clearProps: 'opacity,transform',
+      },
+    )
+    return () => { timeline.kill() }
+  }, [activeIdx, initialIndex, isOpen])
 
   useEffect(() => {
     if (isOpen) return
@@ -468,25 +504,27 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     }
   }, [activeIdx])
 
-  // Track active panel on scroll
   useEffect(() => {
-    const container = containerRef.current
-    if (!container || !isOpen) return
+    if (!isOpen) return
+    const timer = window.setTimeout(() => {
+      if (openingFlipPendingRef.current) return
+      const target = containerRef.current?.querySelector<HTMLElement>(
+        `.certificate-detail-flip-target[data-flip-id="cert-${activeIdx}"]`,
+      )
+      if (!target || !import.meta.env.DEV) return
+      const rect = target.getBoundingClientRect()
+      const computed = window.getComputedStyle(target)
+      console.log('[certificate panel settled]', {
+        rect,
+        opacity: computed.opacity,
+        display: computed.display,
+        visibility: computed.visibility,
+      })
+    }, 750)
+    return () => window.clearTimeout(timer)
+  }, [activeIdx, isOpen])
 
-    const handleScroll = () => {
-      const scrollLeft = container.scrollLeft
-      const width = container.clientWidth
-      if (width > 0) {
-        const idx = Math.round(scrollLeft / width)
-        setActiveIdx(Math.max(0, Math.min(totalPanels - 1, idx)))
-      }
-    }
-
-    container.addEventListener('scroll', handleScroll, { passive: true })
-    return () => container.removeEventListener('scroll', handleScroll)
-  }, [isOpen, totalPanels])
-
-  // Mouse wheel / trackpad: slide smoothly between projects
+  // Mouse wheel / trackpad: switch panels without moving the viewer.
   useEffect(() => {
     const container = containerRef.current
     if (!container || !isOpen) return
@@ -525,7 +563,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         }
       }
 
-      // 2) Otherwise: slide to the neighbouring project
+      // 2) Otherwise: switch to the neighbouring project without scrolling the viewer.
       const justScrolledText = now - lastTextWheel < 250
       if (overText) lastTextWheel = now   // stops one long flick from scrolling text AND changing slide
       e.preventDefault()
@@ -543,7 +581,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       if (next < 0 || next > totalPanels - 1) return
 
       locked = true
-      scrollToPanel(next, 'smooth')
+      showPanel(next)
       lockTimer = window.setTimeout(() => { locked = false }, 700)
     }
 
@@ -590,10 +628,10 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         closeRequestRef.current()
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
-        if (!openingFlipPendingRef.current && activeIdx < totalPanels - 1) scrollToPanel(activeIdx + 1)
+        if (!openingFlipPendingRef.current && activeIdx < totalPanels - 1) showPanel(activeIdx + 1)
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault()
-        if (!openingFlipPendingRef.current && activeIdx > 0) scrollToPanel(activeIdx - 1)
+        if (!openingFlipPendingRef.current && activeIdx > 0) showPanel(activeIdx - 1)
       }
     }
 
@@ -623,7 +661,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       />
 
       {/* Top bar: Close (left) + project number (centre). Lives OUTSIDE the scrolling track, so it never moves. */}
-      <header ref={headerRef} className="pv-header relative z-20 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 sm:px-6 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:px-12 md:py-6 lg:px-20">
+      <header className="pv-header relative z-20 grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 sm:px-6 md:pointer-events-none md:absolute md:inset-x-0 md:top-0 md:px-12 md:py-6 lg:px-20">
         <div className="justify-self-start">
           <button
             type="button"
@@ -663,7 +701,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       </header>
 
       {/* Show credential: top-right. Sits above the enlarged-image overlay, so it stays visible and clickable. */}
-      <div ref={credentialRef} className="pv-cred pointer-events-none absolute right-4 top-3 z-40 sm:right-6 md:right-12 md:top-6 lg:right-20">
+      <div className="pv-cred pointer-events-none absolute right-4 top-3 z-40 sm:right-6 md:right-12 md:top-6 lg:right-20">
         <a
           href={credentialUrl || undefined}
           target="_blank"
@@ -682,8 +720,8 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
             zoom ? 'px-4' : credExpanded ? 'px-3 md:px-4' : 'px-3'
           } ${
             credentialUrl
-              ? 'pointer-events-auto translate-y-0 opacity-100'
-              : 'pointer-events-none -translate-y-1 opacity-0'
+              ? 'pointer-events-auto opacity-100'
+              : 'pointer-events-none opacity-0'
           }`}
         >
           <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -710,17 +748,18 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         </a>
       </div>
 
-      {/* Horizontal Carousel Track (relative z-10 keeps it ABOVE the background glow, so the colour is the same as the header) */}
+      {/* Stacked detail panels; navigation switches visibility without horizontal movement. */}
       <div
         ref={containerRef}
-        className="relative z-10 flex min-h-0 w-full flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain snap-x snap-mandatory no-scrollbar"
-        style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+        className="relative z-10 min-h-0 w-full flex-1 overflow-hidden"
       >
         {projects.map((p, i) => (
           <section
             key={p.title}
             ref={(el) => { panelRefs.current[i] = el }}
-            className="pv-panel flex w-screen min-w-full shrink-0 snap-start snap-always self-stretch overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 pt-5 pb-10 sm:px-8 md:px-12 md:pt-24 md:pb-24 lg:overflow-y-hidden lg:px-20 lg:py-0"
+            className="pv-panel absolute inset-0 flex h-full w-full min-w-0 overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 pt-5 pb-10 sm:px-8 md:px-12 md:pt-24 md:pb-24 lg:overflow-y-hidden lg:px-20 lg:py-0"
+            style={{ visibility: activeIdx === i ? 'visible' : 'hidden' }}
+            aria-hidden={activeIdx !== i}
             aria-label={`${p.title} details`}
           >
             <div className="pv-grid mx-auto my-auto grid w-full max-w-7xl items-start gap-8 lg:my-0 lg:h-full lg:grid-cols-12 lg:grid-rows-1 lg:items-stretch lg:gap-14">
@@ -786,7 +825,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
                 <GlassCard
                   tilt
                   smooth
-                  data-flip-id={isOpen && i === (initialIndex ?? activeIdx) ? `cert-${i}` : undefined}
+                  data-flip-id={isOpen && i === (flipState ? initialIndex : activeIdx) ? `cert-${i}` : undefined}
                   className={`certificate-detail-flip-target viewer-visual group relative aspect-[4/3] lg:aspect-[16/10] w-full shrink-0 overflow-hidden bg-[#0a0d1f] !rounded-3xl p-0 shadow-2xl border border-white/20 ${
                     p.image ? 'cursor-zoom-in' : ''
                   } ${zoom?.idx === i ? 'opacity-0' : ''}`}
@@ -821,7 +860,9 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         {/* Final Closing Panel (static on tablet / desktop) */}
         <section
           ref={(el) => { panelRefs.current[projects.length] = el }}
-          className="pv-close flex w-screen min-w-full shrink-0 snap-start snap-always self-stretch items-center justify-center overflow-x-hidden overflow-y-auto px-4 pt-5 pb-10 sm:px-8 md:overflow-y-hidden md:px-12 md:pt-20 md:pb-24"
+          className="pv-close absolute inset-0 flex h-full w-full min-w-0 items-center justify-center overflow-x-hidden overflow-y-auto px-4 pt-5 pb-10 sm:px-8 md:overflow-y-hidden md:px-12 md:pt-20 md:pb-24"
+          style={{ visibility: activeIdx === projects.length ? 'visible' : 'hidden' }}
+          aria-hidden={activeIdx !== projects.length}
           aria-label="Contact and conclusion"
         >
           <GlassCard className="pv-close-card mx-auto max-w-2xl w-full p-8 sm:p-12 text-center border border-white/20 my-auto">
@@ -856,12 +897,10 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         </section>
       </div>
 
-      <footer ref={footerRef} className="pv-footer relative shrink-0 md:absolute md:inset-x-0 md:bottom-6 z-20 px-4 lg:px-20 pointer-events-none pb-4 md:pb-0">
+      <footer className="pv-footer relative shrink-0 md:absolute md:inset-x-0 md:bottom-6 z-20 px-4 lg:px-20 pointer-events-none pb-4 md:pb-0">
         <div className="pv-footer-inner mx-auto w-full max-w-7xl lg:grid lg:grid-cols-12 lg:gap-14">
           <div
-            className={`viewer-controls-bar pv-controls w-full flex items-center justify-center gap-3 lg:col-start-7 lg:col-span-6 ${
-              activeIdx >= projects.length ? 'is-centered' : ''
-            }`}
+            className="viewer-controls-bar pv-controls w-full flex items-center justify-center gap-3 lg:col-start-7 lg:col-span-6"
           >
             {/* Carousel navigation bar */}
             <nav
@@ -884,7 +923,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => scrollToPanel(idx)}
+                    onClick={() => showPanel(idx)}
                     className={`h-2 rounded-full transition-all duration-300 ${
                       activeIdx === idx
                         ? 'w-6 bg-neon shadow-[0_0_10px_rgba(61,139,255,0.8)]'
