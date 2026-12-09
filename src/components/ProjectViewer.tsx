@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Flip, type CertificateFlipState } from '../lib/certificateFlip'
+import { Flip, FLIP_DURATION, FLIP_EASE, type CertificateFlipState } from '../lib/certificateFlip'
 import { gsap } from '../lib/gsap'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
@@ -11,6 +11,7 @@ interface ProjectViewerProps {
   isOpen: boolean
   flipState: CertificateFlipState | null
   onFlipComplete: () => void
+  onCloseStart: () => void
   onClose: () => void
   onContact: () => void
 }
@@ -115,15 +116,23 @@ const LANDSCAPE_CSS = `
 }
 `
 
-export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipComplete, onClose, onContact }: ProjectViewerProps) {
+export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipComplete, onCloseStart, onClose, onContact }: ProjectViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const panelRefs = useRef<(HTMLElement | null)[]>([])
   const headerRef = useRef<HTMLElement>(null)
   const credentialRef = useRef<HTMLDivElement>(null)
   const footerRef = useRef<HTMLElement>(null)
+  const openingFlipRef = useRef<gsap.core.Timeline | null>(null)
+  const openingContentRef = useRef<gsap.core.Tween | null>(null)
+  const closeTimelineRef = useRef<gsap.core.Timeline | null>(null)
+  const closeRafRef = useRef<number | null>(null)
+  const elevatedGridRef = useRef<{ element: HTMLElement; previousZIndex: string } | null>(null)
+  const hasOpeningFlipRef = useRef(false)
+  const closingRef = useRef(false)
   const [activeIdx, setActiveIdx] = useState(0)
   const [zoom, setZoom] = useState<ZoomState | null>(null)
   const [closeZoomReq, setCloseZoomReq] = useState(0)
+  const [isClosing, setIsClosing] = useState(false)
 
   // Header buttons: icon-only after the first scroll, text returns on hover / while an image is enlarged
   const [compact, setCompact] = useState(false)
@@ -136,10 +145,13 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const isProgrammaticBack = useRef(false) // prevents popstate from triggering onClose when history.back() is called programmatically
   const openRef = useRef(isOpen)           // always-current isOpen
   const onCloseRef = useRef(onClose)       // always-current onClose
+  const onCloseStartRef = useRef(onCloseStart)
+  const closeRequestRef = useRef<() => void>(() => {})
   const activeRef = useRef(0)              // always-current activeIdx (for the wheel handler)
   const zoomRef = useRef<ZoomState | null>(null)
   openRef.current = isOpen
   onCloseRef.current = onClose
+  onCloseStartRef.current = onCloseStart
   activeRef.current = activeIdx
   zoomRef.current = zoom
 
@@ -154,6 +166,93 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       ratio: img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 4 / 3,
     })
   }
+
+  const restoreGridLayer = () => {
+    const elevatedGrid = elevatedGridRef.current
+    if (!elevatedGrid) return
+    if (elevatedGrid.previousZIndex) {
+      elevatedGrid.element.style.zIndex = elevatedGrid.previousZIndex
+    } else {
+      elevatedGrid.element.style.removeProperty('z-index')
+    }
+    elevatedGridRef.current = null
+  }
+
+  const beginClose = () => {
+    if (!isOpen || closingRef.current) return
+
+    const flipId = initialIndex === null ? null : `cert-${initialIndex}`
+    const detailTarget = flipId
+      ? containerRef.current?.querySelector<HTMLElement>(`[data-flip-id="${flipId}"]`) ?? null
+      : null
+    const closeState = hasOpeningFlipRef.current && detailTarget
+      ? Flip.getState(detailTarget)
+      : null
+
+    closingRef.current = true
+    setIsClosing(true)
+    openingFlipRef.current?.kill()
+    openingFlipRef.current = null
+    openingContentRef.current?.kill()
+    openingContentRef.current = null
+
+    const activePanel = panelRefs.current[activeIdx]
+    const contentTargets = activePanel
+      ? Array.from(activePanel.querySelectorAll<HTMLElement>('.project-detail-content > *'))
+      : []
+    const timeline = gsap.timeline({
+      paused: true,
+      onComplete: () => {
+        restoreGridLayer()
+        closeTimelineRef.current = null
+        onCloseRef.current()
+      },
+    })
+    closeTimelineRef.current = timeline
+
+    timeline.to(contentTargets, {
+      opacity: 0,
+      y: -20,
+      stagger: 0.04,
+      duration: 0.3,
+      ease: 'power2.in',
+    })
+
+    if (closeState && flipId && detailTarget) {
+      timeline.add(() => {
+        timeline.pause()
+        onCloseStartRef.current()
+        closeRafRef.current = requestAnimationFrame(() => {
+          closeRafRef.current = null
+          const gridTarget = document.querySelector<HTMLElement>(`.work-stage [data-flip-id="${flipId}"]`)
+          if (!gridTarget) {
+            console.error(`Unable to find the grid Flip target for ${flipId}`)
+            timeline.resume()
+            return
+          }
+
+          const gridStage = gridTarget.closest<HTMLElement>('.work-stage')
+          if (gridStage) {
+            elevatedGridRef.current = { element: gridStage, previousZIndex: gridStage.style.zIndex }
+            gridStage.style.zIndex = '60'
+          }
+          gsap.set(detailTarget, { autoAlpha: 0 })
+          timeline.add(Flip.from(closeState, {
+            targets: gridTarget,
+            duration: FLIP_DURATION,
+            ease: FLIP_EASE,
+            absolute: true,
+            scale: true,
+            zIndex: 1000,
+          }))
+          timeline.resume()
+        })
+      })
+    }
+
+    timeline.play()
+  }
+  closeRequestRef.current = beginClose
 
   // Manage browser history for the enlarged certificate
   useEffect(() => {
@@ -203,7 +302,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
       // Otherwise, the back gesture closes the viewer
       pushedRef.current = false         // the entry was already popped by the browser back gesture
-      onCloseRef.current()
+      closeRequestRef.current()
     }
     window.addEventListener('popstate', onPop)
 
@@ -276,6 +375,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     if (!isOpen) return
 
     const targetIdx = initialIndex ?? 0
+    hasOpeningFlipRef.current = !!flipState
     const targetPanel = panelRefs.current[targetIdx]
     const flipTarget = targetPanel?.querySelector<HTMLElement>(`[data-flip-id="cert-${targetIdx}"]`)
     const contentTargets = [
@@ -288,13 +388,17 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     const flipTween = flipState && flipTarget
       ? Flip.from(flipState, {
           targets: flipTarget,
-          duration: 0.65,
-          ease: 'power2.inOut',
+          duration: FLIP_DURATION,
+          ease: FLIP_EASE,
           absolute: true,
           scale: true,
-          onComplete: onFlipComplete,
+          onComplete: () => {
+            openingFlipRef.current = null
+            onFlipComplete()
+          },
         })
       : null
+    openingFlipRef.current = flipTween
 
     if (flipState && !flipTarget) onFlipComplete()
 
@@ -307,12 +411,26 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       ease: 'power2.out',
       clearProps: 'opacity,transform',
     })
+    openingContentRef.current = contentTween
 
     return () => {
       flipTween?.kill()
       contentTween.kill()
+      if (openingFlipRef.current === flipTween) openingFlipRef.current = null
+      if (openingContentRef.current === contentTween) openingContentRef.current = null
     }
   }, [isOpen, initialIndex])
+
+  useEffect(() => {
+    if (isOpen) return
+    closingRef.current = false
+    setIsClosing(false)
+    closeTimelineRef.current?.kill()
+    closeTimelineRef.current = null
+    restoreGridLayer()
+    if (closeRafRef.current !== null) cancelAnimationFrame(closeRafRef.current)
+    closeRafRef.current = null
+  }, [isOpen])
 
   // Reset scroll when activeIdx changes
   useEffect(() => {
@@ -439,9 +557,10 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     if (zoom) return // lightbox handles keys while enlarged
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (closingRef.current) return
       if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
+        closeRequestRef.current()
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
         if (activeIdx < totalPanels - 1) scrollToPanel(activeIdx + 1)
@@ -453,14 +572,14 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, activeIdx, totalPanels, onClose, zoom])
+  }, [isOpen, activeIdx, totalPanels, zoom])
 
   return (
     <div
       id="project-viewer-modal"
       data-project-viewer-open={isOpen ? 'true' : 'false'}
       className={`fixed inset-0 z-50 flex flex-col overflow-hidden bg-void transition-opacity duration-300 ${
-        isOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
+        isOpen ? `opacity-100 ${isClosing ? 'pointer-events-none' : ''}` : 'pointer-events-none opacity-0'
       }`}
       aria-modal="true"
       role="dialog"
@@ -481,7 +600,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         <div className="justify-self-start">
           <button
             type="button"
-            onClick={onClose}
+            onClick={beginClose}
             onPointerEnter={(e) => { if (e.pointerType === 'mouse') setHoverClose(true) }}
             onPointerLeave={() => setHoverClose(false)}
             onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setHoverClose(true) }}
@@ -699,7 +818,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={beginClose}
                 data-magnetic
                 className="btn btn-ghost !py-3.5 px-6"
               >
