@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { ReactLenis, useLenis, type LenisRef } from 'lenis/react'
 import { gsap, ScrollTrigger } from './lib/gsap'
 import type { CertificateFlipState } from './lib/certificateFlip'
+import { glideTo } from './lib/navLock'
 import { useReducedMotion } from './lib/useMedia'
 import { markLayoutReady } from './lib/siteLoad'
 import CustomCursor from './components/CustomCursor'
@@ -15,6 +16,16 @@ import ProjectViewer from './components/ProjectViewer'
 import Timeline from './components/Timeline'
 import Contact from './components/Contact'
 
+/*
+ * The page sections never depend on the viewer's state, so they are memoized:
+ * switching certificates inside the viewer no longer re-renders the whole website behind it.
+ */
+const AboutSection = memo(About)
+const TimelineSection = memo(Timeline)
+const ContactSection = memo(Contact)
+const HeroSection = memo(Hero)
+const ProjectsSection = memo(Projects)
+
 /** Keeps ScrollTrigger in sync with Lenis' smoothed scroll position. */
 function ScrollSync() {
   useLenis(() => ScrollTrigger.update())
@@ -25,13 +36,13 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
   const lenisRef = useRef<LenisRef>(null)
   const reduced = useReducedMotion()
   const [activeProject, setActiveProject] = useState<number | null>(null)
-  // Approach (a): keep the carousel synced during navigation, avoiding a correction delay on Close.
+  // Keeps the carousel in step with the viewer, so that Close always lands on the right card.
   const [carouselActiveIndex, setCarouselActiveIndex] = useState<number | null>(null)
   const [viewerOpen, setViewerOpen] = useState(false)
   const [certificateFlipState, setCertificateFlipState] = useState<CertificateFlipState | null>(null)
-  const openingProjectRef = useRef(false)
+  const viewerOpenRef = useRef(false)
   const [pageHidden, setPageHidden] = useState(false)
-  // Pending delayed steps of the open / close animation. Cancelled whenever a new one starts,
+  // Pending delayed steps. Cancelled whenever a new open / close starts,
   // so a quick close-then-open (or open-then-close) can never apply a stale step.
   const timers = useRef<number[]>([])
   const later = useCallback((fn: () => void, ms: number) => {
@@ -60,57 +71,47 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
     }
   }, [cancelLater])
 
-  const handleOpenProject = (index: number, flipState?: CertificateFlipState) => {
-    if (openingProjectRef.current || viewerOpen) return
-    openingProjectRef.current = true
+  const handleOpenProject = useCallback((index: number, flipState?: CertificateFlipState) => {
+    if (viewerOpenRef.current) return
+    viewerOpenRef.current = true
     cancelLater()
     setActiveProject(index)
     setCarouselActiveIndex(index)
     setCertificateFlipState(flipState ?? null)
     setViewerOpen(true)
     lenisRef.current?.lenis?.stop()
-    // Hide page behind the viewer once open to keep animations lightweight
-    later(() => setPageHidden(true), 700)
-  }
+  }, [cancelLater])
 
-  const handleCloseViewer = () => {
-    openingProjectRef.current = false
+  // The opening animation has finished: the page behind is now fully covered, so it can stop being painted.
+  const handleOpened = useCallback(() => {
     setCertificateFlipState(null)
+    if (viewerOpenRef.current) setPageHidden(true)
+  }, [])
+
+  // The viewer starts closing: the page must be visible again for the picture to land on its card.
+  // (The page keeps the scroll position it had: Lenis stays stopped until the viewer is gone.)
+  const handleCloseViewerStart = useCallback(() => {
     cancelLater()
+    setPageHidden(false)
+  }, [cancelLater])
+
+  // The closing animation has finished.
+  const handleCloseViewer = useCallback(() => {
+    viewerOpenRef.current = false
+    cancelLater()
+    setCertificateFlipState(null)
     setPageHidden(false)
     setViewerOpen(false)
     lenisRef.current?.lenis?.start()
-    later(() => {
-      setActiveProject(null)
-      ScrollTrigger.refresh()
-    }, 700)
-  }
+  }, [cancelLater])
 
-  const handleCloseViewerStart = () => {
-    cancelLater()
-    setPageHidden(false)
-  }
-
-  const handleContactFromViewer = () => {
-    openingProjectRef.current = false
-    setCertificateFlipState(null)
-    cancelLater()
-    setPageHidden(false)
-    setViewerOpen(false)
-    lenisRef.current?.lenis?.start()
+  // "Get in touch" on the last panel: the viewer fades away, then the page glides to Contact
+  const handleContactFromViewer = useCallback(() => {
+    handleCloseViewer()
     later(() => {
-      setActiveProject(null)
-      const el = document.getElementById('contact')
-      if (el) {
-        if (lenisRef.current?.lenis) {
-          lenisRef.current.lenis.scrollTo(el, { duration: 1.2 })
-        } else {
-          el.scrollIntoView({ behavior: 'smooth' })
-        }
-      }
-      ScrollTrigger.refresh()
-    }, 400)
-  }
+      glideTo('contact')
+    }, 320)
+  }, [handleCloseViewer, later])
 
   return (
     <ReactLenis root ref={lenisRef} options={{ autoRaf: false, lerp: reduced ? 1 : 0.1, smoothWheel: !reduced }}>
@@ -130,11 +131,11 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
         style={pageHidden ? { visibility: 'hidden' } : undefined}
       >
         <main>
-          <Hero isAppLoaded={isAppLoaded} />
-          <About />
-          <Projects onOpenProject={handleOpenProject} syncActiveIndex={carouselActiveIndex} />
-          <Timeline />
-          <Contact />
+          <HeroSection isAppLoaded={isAppLoaded} />
+          <AboutSection />
+          <ProjectsSection onOpenProject={handleOpenProject} syncActiveIndex={carouselActiveIndex} />
+          <TimelineSection />
+          <ContactSection />
         </main>
       </div>
 
@@ -143,7 +144,7 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
         initialIndex={activeProject}
         isOpen={viewerOpen}
         flipState={certificateFlipState}
-        onFlipComplete={() => setCertificateFlipState(null)}
+        onFlipComplete={handleOpened}
         onCloseStart={handleCloseViewerStart}
         onClose={handleCloseViewer}
         onContact={handleContactFromViewer}

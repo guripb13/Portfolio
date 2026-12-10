@@ -94,6 +94,28 @@ function navShapePath(opts: NavShapeOpts): string {
   )
 }
 
+/*
+ * Fixes for the rainbow glow around the nav (they override the rules in index.css, so that file does not change):
+ *  1. gemini-spin also animated an unregistered CSS variable (--gemini-angle). That forced the whole glow to repaint
+ *     in one piece every 7 seconds, a periodic micro-stutter. It now only rotates (compositor only).
+ *  2. Hovering the nav changed animation-duration, which makes a running animation JUMP. The speed-up is now
+ *     done in Navbar.tsx through playbackRate, which is eased and never jumps.
+ *  3. gemini-aura-pulse animated filter: blur() on a large layer, forever. That is the most expensive thing on the page
+ *     to animate. The blur is now fixed and only opacity + scale breathe (the look is the same).
+ */
+const NAV_FIX_CSS = `
+@keyframes gemini-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+@keyframes gemini-aura-pulse {
+  0%, 100% { opacity: .65; transform: scale(1); }
+  50% { opacity: .88; transform: scale(1.035); }
+}
+.group\\/nav:hover .gemini-conic-stream { animation-duration: 14s; }
+.gemini-aura-ambient { filter: blur(16px); }
+`
+
 /** Floating glass pill navigation. Clicking a link blurs the whole screen while it glides to the section. */
 export default function Navbar({ isHidden = false }: NavbarProps) {
   const lenis = useLenis()
@@ -107,7 +129,15 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   const spyLocked = useRef(false)
   const syncSpy = useRef<() => void>(() => {})
   const lockTimer = useRef<number | undefined>(undefined)
-  const animFrame = useRef<number | undefined>(undefined)
+  // The running glide (a GSAP-ticker callback), or null when nothing is gliding
+  const glideRef = useRef<(() => void) | null>(null)
+  // Section the person clicked: stays highlighted until they scroll on their own (stops the highlight flipping to a neighbour on landing)
+  const pinnedRef = useRef<string | null>(null)
+  // Horizontal centres of the nav links, measured once per hover instead of on every mouse move
+  const centersRef = useRef<{ id: string; x: number }[] | null>(null)
+  // Speed of the rotating rainbow: eased with the Web Animations API so it never jumps
+  const spinRate = useRef({ v: 1 })
+  const lastVeil = useRef('')
   const [active, setActive] = useState('')
   const activeRef = useRef('')
   activeRef.current = active
@@ -500,6 +530,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     if (!veil.current) return
     const style = veil.current.style as CSSStyleDeclaration & { webkitBackdropFilter?: string }
     if (progress <= 0.001) {
+      if (lastVeil.current === 'off') return
+      lastVeil.current = 'off'
       style.backdropFilter = 'none'
       if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = 'none'
       style.backgroundColor = 'transparent'
@@ -507,16 +539,19 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    const blurPx = Math.round(progress * maxBlurPx * 10) / 10
+    // 0.25px steps: fewer expensive full-screen blur updates, no visible difference
+    const blurPx = Math.round(progress * maxBlurPx * 4) / 4
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light'
+    // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
+    const tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 30) / 100).toFixed(2)})`
+    const key = `${blurPx}|${tint}`
+    if (lastVeil.current === key) return
+    lastVeil.current = key
+
     const filterVal = `blur(${blurPx}px)`
     style.backdropFilter = filterVal
     if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = filterVal
-
-    // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
-    const isLight = document.documentElement.getAttribute('data-theme') === 'light'
-    style.backgroundColor = isLight
-      ? 'transparent'
-      : `rgba(0, 0, 0, ${(progress * 0.3).toFixed(3)})`
+    style.backgroundColor = tint
     style.opacity = '1'
   }, [])
 
@@ -804,15 +839,20 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         }
       }
     }
-    window.addEventListener('resize', handleResize)
-    document.fonts?.ready.then(() => handleResize())
+    const onResize = () => {
+      centersRef.current = null // link positions changed: measure again on the next hover
+      handleResize()
+    }
+    window.addEventListener('resize', onResize)
+    document.fonts?.ready.then(() => onResize())
     return () => {
-      window.removeEventListener('resize', handleResize)
+      window.removeEventListener('resize', onResize)
       if (lockTimer.current !== undefined) {
         window.clearTimeout(lockTimer.current)
       }
-      if (animFrame.current !== undefined) {
-        cancelAnimationFrame(animFrame.current)
+      if (glideRef.current) {
+        gsap.ticker.remove(glideRef.current)
+        glideRef.current = null
       }
     }
   }, [applyStyles, getSectionTargetPct, transitionToIdle, updatePillPosition])
@@ -821,10 +861,18 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   useEffect(() => {
     const ids = ['top', ...links.map((l) => l.id)]
     let frame = 0
+    // A neighbouring section must cover this much MORE of the screen before the highlight leaves the current one.
+    // Without it the highlight flickers back and forth while two sections are about equally visible.
+    const HYSTERESIS = 0.12
 
     const update = () => {
       frame = 0
       if (spyLocked.current) return // paused while a nav click is gliding
+      // After a click the chosen section stays highlighted until the person scrolls on their own
+      if (pinnedRef.current !== null) {
+        setActive(pinnedRef.current)
+        return
+      }
 
       const vh = window.innerHeight
       const atBottom = window.scrollY > 100 && vh + window.scrollY >= document.documentElement.scrollHeight - 4
@@ -833,16 +881,22 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       if (atBottom) {
         best = 'contact' // short last section: reaching the bottom always means Contact
       } else {
+        const visibleOf: Record<string, number> = {}
         let bestVisible = 0
         for (const id of ids) {
           const el = document.getElementById(id)
           if (!el) continue
           const r = el.getBoundingClientRect()
           const visible = Math.min(r.bottom, vh) - Math.max(r.top, 0) // px of this section on screen
+          visibleOf[id] = visible
           if (visible > bestVisible) {
             bestVisible = visible
             best = id
           }
+        }
+        const current = activeRef.current || 'top'
+        if (best !== current && (visibleOf[current] ?? 0) > 0 && bestVisible < visibleOf[current] + vh * HYSTERESIS) {
+          best = current // not clearly beaten: stay on the current section
         }
       }
       setActive(best === 'top' ? '' : best)
@@ -864,26 +918,36 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     }
   }, [])
 
-  // Cancel ongoing glide if user manually interacts with mouse wheel or touch
+  // The person scrolls on their own (wheel, touch, keys): stop a running glide and let the scroll-spy take over again
   useEffect(() => {
-    const cancelGlide = () => {
-      if (animFrame.current !== undefined) {
-        cancelAnimationFrame(animFrame.current)
-        animFrame.current = undefined
+    const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '])
+    const onUserScroll = () => {
+      if (glideRef.current) {
+        gsap.ticker.remove(glideRef.current)
+        glideRef.current = null
         applyVeil(0, 0)
         document.documentElement.removeAttribute('data-nav-gliding')
         window.dispatchEvent(new CustomEvent('nav-glide-end'))
         unlockSpy()
       }
+      if (pinnedRef.current !== null) {
+        pinnedRef.current = null
+        syncSpy.current()
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(e.key)) onUserScroll()
     }
 
-    window.addEventListener('wheel', cancelGlide, { passive: true })
-    window.addEventListener('touchmove', cancelGlide, { passive: true })
+    window.addEventListener('wheel', onUserScroll, { passive: true })
+    window.addEventListener('touchmove', onUserScroll, { passive: true })
+    window.addEventListener('keydown', onKey)
     return () => {
       document.documentElement.removeAttribute('data-nav-gliding')
       window.dispatchEvent(new CustomEvent('nav-glide-end'))
-      window.removeEventListener('wheel', cancelGlide)
-      window.removeEventListener('touchmove', cancelGlide)
+      window.removeEventListener('wheel', onUserScroll)
+      window.removeEventListener('touchmove', onUserScroll)
+      window.removeEventListener('keydown', onKey)
     }
   }, [applyVeil, unlockSpy])
 
@@ -892,7 +956,15 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const el = document.getElementById(id)
     if (!el) return
 
-    setActive(id)
+    const shown = id === 'top' ? '' : id
+    pinnedRef.current = shown // the clicked section stays highlighted until the person scrolls
+    setActive(shown)
+
+    // Stop any existing transition
+    if (glideRef.current) {
+      gsap.ticker.remove(glideRef.current)
+      glideRef.current = null
+    }
 
     // Reduced motion: immediate jump with no blur
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -904,19 +976,15 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    // Stop any existing transition
-    if (animFrame.current !== undefined) {
-      cancelAnimationFrame(animFrame.current)
-      animFrame.current = undefined
-    }
+    const currentY = window.scrollY
+    const targetY = currentY + el.getBoundingClientRect().top
+    const distance = Math.abs(targetY - currentY)
+    if (distance < 2) return // already there: no blur flash for nothing
 
     // Set gliding state to freeze cursor interactivity until destination is reached and blur is removed
     document.documentElement.setAttribute('data-nav-gliding', 'true')
     window.dispatchEvent(new CustomEvent('nav-glide-start', { detail: { id } }))
 
-    const currentY = window.scrollY
-    const targetY = currentY + el.getBoundingClientRect().top
-    const distance = Math.abs(targetY - currentY)
     const vh = window.innerHeight || 800
     const screenHops = distance / vh
 
@@ -926,44 +994,38 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
     lockSpy((duration + 0.25) * 1000)
 
-    const startTime = performance.now()
+    const startTime = gsap.ticker.time
     const startY = currentY
+    const scrollTo = (y: number) => {
+      if (lenis) lenis.scrollTo(y, { immediate: true })
+      else window.scrollTo(0, y)
+    }
 
-    const step = (now: number) => {
-      const elapsed = (now - startTime) / 1000
+    // Runs on the GSAP ticker: the same clock that drives Lenis and ScrollTrigger, so scroll, triggers and blur stay in step
+    const step = () => {
+      const elapsed = gsap.ticker.time - startTime
       const progress = clamp(elapsed / duration, 0, 1)
-      const easedProgress = easeInOutCubic(progress)
-      const nextY = startY + (targetY - startY) * easedProgress
-
-      if (lenis) {
-        lenis.scrollTo(nextY, { immediate: true })
-      } else {
-        window.scrollTo(0, nextY)
-      }
+      scrollTo(startY + (targetY - startY) * easeInOutCubic(progress))
 
       // The blur fades in quickly (~0.35s) and fades out when the scroll lands.
       const fadeIn = clamp(elapsed / 0.35, 0, 1)
       const fadeOut = clamp((duration - elapsed) / 0.35, 0, 1)
-      const veilProgress = easeInOutCubic(Math.min(fadeIn, fadeOut))
-      applyVeil(veilProgress, maxBlur)
+      applyVeil(easeInOutCubic(Math.min(fadeIn, fadeOut)), maxBlur)
 
-      if (progress < 1) {
-        animFrame.current = requestAnimationFrame(step)
-      } else {
-        animFrame.current = undefined
+      if (progress >= 1) {
+        gsap.ticker.remove(step)
+        glideRef.current = null
         applyVeil(0, 0)
+        // Land exactly: the layout may have shifted a little while gliding (images, fonts, triggers)
+        scrollTo(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
         document.documentElement.removeAttribute('data-nav-gliding')
         window.dispatchEvent(new CustomEvent('nav-glide-end', { detail: { id } }))
-        if (lenis) {
-          lenis.scrollTo(targetY, { immediate: true })
-        } else {
-          window.scrollTo(0, targetY)
-        }
-        setTimeout(unlockSpy, 50)
+        window.setTimeout(unlockSpy, 50)
       }
     }
 
-    animFrame.current = requestAnimationFrame(step)
+    glideRef.current = step
+    gsap.ticker.add(step)
   }, [lenis, lockSpy, unlockSpy, applyVeil])
 
   useEffect(() => {
@@ -997,6 +1059,31 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     animateGradientTransition(targetX)
   }
 
+  // Rainbow rotation speed: eased through the animations' playbackRate, so there is never a jump
+  const setSpin = (target: number) => {
+    gsap.to(spinRate.current, {
+      v: target,
+      duration: 0.8,
+      ease: 'power2.out',
+      overwrite: true,
+      onUpdate: () => {
+        nav.current?.querySelectorAll('.gemini-conic-stream').forEach((n) => {
+          n.getAnimations().forEach((a) => a.updatePlaybackRate?.(spinRate.current.v))
+        })
+      },
+    })
+  }
+
+  const measureCenters = () => {
+    centersRef.current = links.flatMap((l) => {
+      const el = linkRefs.current[l.id]
+      if (!el) return []
+      const r = el.getBoundingClientRect()
+      return [{ id: l.id, x: r.left + r.width / 2 }]
+    })
+    return centersRef.current
+  }
+
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const navEl = nav.current
     if (!navEl) return
@@ -1007,15 +1094,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     let closestId = ''
     let closestDist = Infinity
 
-    for (const l of links) {
-      const el = linkRefs.current[l.id]
-      if (!el) continue
-      const r = el.getBoundingClientRect()
-      const centerX = r.left + r.width / 2
-      const dist = Math.abs(mouseX - centerX)
+    for (const c of centersRef.current ?? measureCenters()) {
+      const dist = Math.abs(mouseX - c.x)
       if (dist < closestDist) {
         closestDist = dist
-        closestId = l.id
+        closestId = c.id
       }
     }
 
@@ -1028,12 +1111,15 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
   const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
     isHoveringRef.current = true
+    measureCenters()
+    setSpin(14 / 4.5) // same hover speed-up as before, but eased
     handleMouseMove(e)
   }
 
   const handleMouseLeave = () => {
     isHoveringRef.current = false
     hoveredButtonRef.current = null
+    setSpin(1)
     // Smoothly glide back to the current active section button or transition to reduced-intensity idle
     if (activeRef.current && activeRef.current !== 'top') {
       const targetX = getSectionTargetPct(activeRef.current)
@@ -1045,6 +1131,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
   return (
     <>
+      <style>{NAV_FIX_CSS}</style>
+
       {/* Fixed backdrop veil layer that blurs the entire screen underneath while gliding */}
       <div
         ref={veil}
@@ -1099,7 +1187,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       )}
 
       <header
-        className={`fixed inset-x-0 top-4 z-50 px-4 md:px-8 lg:px-12 pt-[env(safe-area-inset-top)] pointer-events-none transition-all duration-300 ${
+        className={`fixed inset-x-0 top-4 z-50 px-4 md:px-8 lg:px-12 pt-[env(safe-area-inset-top)] pointer-events-none transition-[opacity,translate] duration-300 ${
           isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
         }`}
       >

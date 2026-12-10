@@ -1,5 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { captureCertificateFlipState, Flip, runCertificateFlip, type CertificateFlipState } from '../lib/certificateFlip'
+import {
+  createFlight,
+  FLY_DURATION,
+  FLY_EASE,
+  readBox,
+  readGridBox,
+  type CertificateFlipState,
+  type Flight,
+} from '../lib/certificateFlip'
 import { gsap } from '../lib/gsap'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
@@ -7,20 +15,28 @@ import ProjectArt from './ProjectArt'
 import ImageLightbox, { type ZoomState } from './ImageLightbox'
 
 /*
- * Removed page-wrapper translateX, smooth panel scrolling/snap, content y-offset
- * tweens, hint/credential translate classes, and the centered-control translateX
- * transition. Reveals use image Flip and text fade/scale only.
+ * OPEN  : the certificate picture flies from its carousel card to the detail panel (a "flight" element,
+ *         see lib/certificateFlip.ts) while the text fades in next to it.
+ * CLOSE : the text fades out, the picture flies back into its carousel card, the viewer fades away.
+ * The real cards are only hidden / shown, never transformed, so nothing can stretch, clip or snap.
  */
 interface ProjectViewerProps {
   initialIndex: number | null
   isOpen: boolean
   flipState: CertificateFlipState | null
+  /** called when the opening animation has finished (with or without a flying picture) */
   onFlipComplete: () => void
+  /** called when the closing animation starts: the page behind the viewer must be visible again */
   onCloseStart: () => void
+  /** called when the closing animation has finished */
   onClose: () => void
   onContact: () => void
   onActiveIndexChange: (idx: number) => void
 }
+
+/** Everything inside a panel that fades in / out around the flying picture */
+const TEXT_SELECTOR = '.project-detail-content > *, .pv-caption'
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function TextScroller({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -118,30 +134,29 @@ const LANDSCAPE_CSS = `
   .pv-close-card > div{margin-top:.9rem !important}
   .pv-close-card .btn{padding:.55rem 1.1rem !important;font-size:.8rem !important}
 }
+/* while the certificate picture is flying, the real cards underneath must not react to the pointer */
+.project-viewer[data-flying="true"] .viewer-visual{pointer-events:none}
 `
 
 export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipComplete, onCloseStart, onClose, onContact, onActiveIndexChange }: ProjectViewerProps) {
+  const projects = resume.projects
+  const totalPanels = projects.length + 1 // Projects + Closing panel
+
+  const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const panelRefs = useRef<(HTMLElement | null)[]>([])
-  const openingTimelineRef = useRef<gsap.core.Timeline | null>(null)
-  const openingFlipRafRef = useRef<number | null>(null)
-  const closeTimelineRef = useRef<gsap.core.Timeline | null>(null)
-  const closeRafRef = useRef<number | null>(null)
-  const elevatedGridRef = useRef<{ element: HTMLElement; previousZIndex: string } | null>(null)
+  const openTlRef = useRef<gsap.core.Timeline | null>(null)
+  const closeTlRef = useRef<gsap.core.Timeline | null>(null)
+  const kickRafRef = useRef<number | null>(null)
+  const flightRef = useRef<Flight | null>(null)
+  const hiddenSourceRef = useRef<HTMLElement | null>(null)
   const contentPanelIdxRef = useRef<number | null>(null)
-  const hasOpeningFlipRef = useRef(false)
   const openingFlipPendingRef = useRef(false)
   const closingRef = useRef(false)
   const [activeIdx, setActiveIdx] = useState(0)
   const [zoom, setZoom] = useState<ZoomState | null>(null)
   const [closeZoomReq, setCloseZoomReq] = useState(0)
   const [isClosing, setIsClosing] = useState(false)
-  // True only while the certificate image is actually mid-Flip (open or close).
-  // The GlassCard's pointer-tilt is disabled during this window so it can't add
-  // an unwanted rotation to the same transform the Flip morph is animating —
-  // otherwise clearProps('all') at the end of the Flip can snap that rotation
-  // off abruptly, which reads as a little extra "slide/pop" right as it lands.
-  const [flipInProgress, setFlipInProgress] = useState(false)
 
   // Header buttons: icon-only after the first scroll, text returns on hover / while an image is enlarged
   const [compact, setCompact] = useState(false)
@@ -153,14 +168,16 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const zoomPushedRef = useRef(false)      // did we add a history entry for the enlarged certificate?
   const isProgrammaticBack = useRef(false) // prevents popstate from triggering onClose when history.back() is called programmatically
   const openRef = useRef(isOpen)           // always-current isOpen
-  const onCloseRef = useRef(onClose)       // always-current onClose
+  const onCloseRef = useRef(onClose)       // always-current callbacks
   const onCloseStartRef = useRef(onCloseStart)
+  const onFlipCompleteRef = useRef(onFlipComplete)
   const closeRequestRef = useRef<() => void>(() => {})
   const activeRef = useRef(0)              // always-current activeIdx (for the wheel handler)
   const zoomRef = useRef<ZoomState | null>(null)
   openRef.current = isOpen
   onCloseRef.current = onClose
   onCloseStartRef.current = onCloseStart
+  onFlipCompleteRef.current = onFlipComplete
   activeRef.current = activeIdx
   zoomRef.current = zoom
 
@@ -176,103 +193,113 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     })
   }
 
-  const restoreGridLayer = () => {
-    const elevatedGrid = elevatedGridRef.current
-    if (!elevatedGrid) return
-    if (elevatedGrid.previousZIndex) {
-      elevatedGrid.element.style.zIndex = elevatedGrid.previousZIndex
-    } else {
-      elevatedGrid.element.style.removeProperty('z-index')
+  /* ───────── helpers for the fly transition ───────── */
+
+  /** Hides the carousel picture that is "in flight" (only visibility: it keeps its place in the layout). */
+  const hideSource = (el: HTMLElement | null) => {
+    if (hiddenSourceRef.current && hiddenSourceRef.current !== el) showSource()
+    if (el) {
+      el.style.visibility = 'hidden'
+      hiddenSourceRef.current = el
     }
-    elevatedGridRef.current = null
+  }
+  const showSource = () => {
+    hiddenSourceRef.current?.style.removeProperty('visibility')
+    hiddenSourceRef.current = null
+  }
+
+  /** Stops every running open / close animation and removes the flying picture. */
+  const stopMotion = () => {
+    if (kickRafRef.current !== null) cancelAnimationFrame(kickRafRef.current)
+    kickRafRef.current = null
+    openTlRef.current?.kill()
+    openTlRef.current = null
+    closeTlRef.current?.kill()
+    closeTlRef.current = null
+    flightRef.current?.destroy()
+    flightRef.current = null
+    rootRef.current?.removeAttribute('data-flying')
   }
 
   const beginClose = () => {
-    if (!isOpen || closingRef.current) return
+    const root = rootRef.current
+    if (!isOpen || closingRef.current || !root) return
+    closingRef.current = true
+    setIsClosing(true)
 
-    const flipId = activeIdx < projects.length ? `cert-${activeIdx}` : null
-    const detailTarget = flipId
-      ? containerRef.current?.querySelector<HTMLElement>(`.certificate-detail-flip-target[data-flip-id="${flipId}"]`) ?? null
+    // An opening animation that is still running is stopped; its flying picture (if any) is reused below
+    if (kickRafRef.current !== null) cancelAnimationFrame(kickRafRef.current)
+    kickRafRef.current = null
+    openTlRef.current?.kill()
+    openTlRef.current = null
+    openingFlipPendingRef.current = false
+
+    const idx = activeIdx
+    const onCertificate = idx < projects.length
+    const panel = panelRefs.current[idx]
+    const card = onCertificate ? panel?.querySelector<HTMLElement>('.certificate-detail-flip-target') ?? null : null
+    const texts = panel ? Array.from(panel.querySelectorAll<HTMLElement>(TEXT_SELECTOR)) : []
+    const src = onCertificate ? projects[idx].image : undefined
+    const gridTarget = onCertificate
+      ? document.querySelector<HTMLElement>(`.work-stage .certificate-grid-flip-target[data-flip-id="cert-${idx}"]`)
       : null
 
-    closingRef.current = true
-    openingFlipPendingRef.current = false
-    setIsClosing(true)
-    if (openingFlipRafRef.current !== null) cancelAnimationFrame(openingFlipRafRef.current)
-    openingFlipRafRef.current = null
-    openingTimelineRef.current?.kill()
-    openingTimelineRef.current = null
-    if (detailTarget) gsap.set(detailTarget, { clearProps: 'all' })
+    onCloseStartRef.current() // the page behind the viewer becomes visible again
+    root.style.transition = 'none' // from here on GSAP fades the viewer (a CSS transition would lag behind it)
 
-    const activePanel = panelRefs.current[activeIdx]
-    const contentTargets = activePanel
-      ? Array.from(activePanel.querySelectorAll<HTMLElement>('.project-detail-content > *'))
-      : []
-    const timeline = gsap.timeline({
-      paused: true,
-      onComplete: () => {
-        restoreGridLayer()
-        closeTimelineRef.current = null
-        onCloseRef.current()
-      },
-    })
-    closeTimelineRef.current = timeline
+    const reduce = prefersReducedMotion()
+    const gridBox = gridTarget && !reduce ? readGridBox(gridTarget) : null
 
-    const contentDuration = 0.3
-    const contentStagger = 0.03
-    timeline.to(contentTargets, {
-      opacity: 0,
-      scale: 0.96,
-      stagger: contentStagger,
-      duration: contentDuration,
-      ease: 'power2.in',
-    }, 0)
-
-    if (hasOpeningFlipRef.current && flipId && detailTarget) {
-      onCloseStartRef.current()
-      closeRafRef.current = requestAnimationFrame(() => {
-        closeRafRef.current = null
-        const gridTarget = document.querySelector<HTMLElement>(`.work-stage .certificate-grid-flip-target[data-flip-id="${flipId}"]`)
-        if (!gridTarget) {
-          console.error(`Unable to find the grid Flip target for ${flipId}`)
-          timeline.play()
-          return
-        }
-
-        const gridState = captureCertificateFlipState(gridTarget)
-        if (!gridState) {
-          timeline.play()
-          return
-        }
-
-        const gridStage = gridTarget.closest<HTMLElement>('.work-stage')
-        if (gridStage) {
-          elevatedGridRef.current = { element: gridStage, previousZIndex: gridStage.style.zIndex }
-          gridStage.style.zIndex = '60'
-        }
-        const fitTween = Flip.fit(gridTarget, detailTarget, { duration: 0, absolute: true, scale: true })
-        if (fitTween && 'progress' in fitTween) fitTween.progress(1)
-        gsap.set(detailTarget, { autoAlpha: 0 })
-        setFlipInProgress(true)
-        const flipTween = runCertificateFlip(gridState, gridTarget, {
-          direction: 'to',
-          absolute: true,
-          zIndex: 1000,
-          onComplete: () => {
-            setFlipInProgress(false)
-          },
-        })
-        if (flipTween) {
-          const flipStart = Math.max(0, contentDuration + contentStagger * Math.max(0, contentTargets.length - 1) - 0.15)
-          timeline.add(flipTween, flipStart)
-        } else {
-          setFlipInProgress(false)
-        }
-        timeline.play()
-      })
-    } else {
-      timeline.play()
+    // The flying picture: reuse the one from an unfinished opening, otherwise start it exactly on the detail picture
+    let flight = flightRef.current
+    if (!flight && card && src && gridBox) {
+      gsap.killTweensOf(card)
+      gsap.set(card, { clearProps: 'transform' })
+      const from = readBox(card)
+      if (from) {
+        flight = createFlight(src, from)
+        flightRef.current = flight
+        gsap.set(flight.el, { opacity: 0 })
+      }
     }
+    if (flight && !(card && gridBox && gridTarget)) {
+      flight.destroy()
+      flightRef.current = null
+      flight = null
+    }
+
+    const finish = () => {
+      closeTlRef.current = null
+      flightRef.current?.destroy()
+      flightRef.current = null
+      showSource()
+      root.removeAttribute('data-flying')
+      onCloseRef.current()
+    }
+    const tl = gsap.timeline({ paused: true, onComplete: finish })
+    closeTlRef.current = tl
+
+    if (flight && card && gridBox && gridTarget) {
+      const fly = FLY_DURATION * 0.88
+      const flyStart = 0.08
+      root.dataset.flying = 'true'
+      gsap.killTweensOf(flight.el)
+      hideSource(gridTarget)
+
+      // the flying picture takes the place of the real one (cross-fade, so the border / shadow do not pop away)
+      tl.to(flight.el, { opacity: 1, duration: 0.1, ease: 'none' }, 0)
+      tl.set(card, { opacity: 0 }, 0.1)
+      tl.to(texts, { opacity: 0, scale: 0.98, duration: 0.2, stagger: 0.02, ease: 'power2.in' }, 0)
+      tl.to(flight.el, { ...flight.vars(gridBox), duration: fly, ease: FLY_EASE }, flyStart)
+      tl.to(root, { opacity: 0, duration: 0.42, ease: 'power1.inOut' }, 0.2)
+      // landed: the real carousel picture comes back under the flying one, which then fades out
+      tl.add(showSource, flyStart + fly - 0.04)
+      tl.to(flight.el, { opacity: 0, duration: 0.16, ease: 'none' }, flyStart + fly - 0.04)
+    } else {
+      tl.to(texts, { opacity: 0, duration: reduce ? 0.01 : 0.18, ease: 'power2.in' }, 0)
+      tl.to(root, { opacity: 0, duration: reduce ? 0.01 : 0.32, ease: 'power1.inOut' }, 0)
+    }
+    tl.play()
   }
   closeRequestRef.current = beginClose
 
@@ -352,9 +379,6 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     }
   }, [isOpen])
 
-  const projects = resume.projects
-  const totalPanels = projects.length + 1 // Projects + Closing panel
-
   // Credential link of the project currently on screen (none on the closing panel)
   const credentialUrl = activeIdx < projects.length ? projects[activeIdx].credentialUrl : undefined
 
@@ -364,7 +388,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const credExpanded = !compact || hoverCred || !!zoom
 
   const showPanel = (idx: number) => {
-    if (openingFlipPendingRef.current) return
+    if (openingFlipPendingRef.current || closingRef.current) return
     const nextIdx = Math.max(0, Math.min(totalPanels - 1, idx))
     setActiveIdx(nextIdx)
     onActiveIndexChange(nextIdx)
@@ -378,12 +402,20 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     if (activeIdx > 0) showPanel(activeIdx - 1)
   }
 
-  // On open or initialIndex change, position the selected panel before the first paint.
+  /*
+   * OPEN. Runs before the first paint after the viewer is switched on:
+   * the selected panel is positioned, the real certificate picture is hidden, and the flying picture
+   * (a copy of the carousel picture) is started exactly on top of the carousel card.
+   */
   useLayoutEffect(() => {
     if (!isOpen) return
-    const targetIdx = initialIndex ?? 0
-    setActiveIdx(targetIdx)
-    onActiveIndexChange(targetIdx)
+    const root = rootRef.current
+    const idx = initialIndex ?? 0
+
+    stopMotion()
+    closingRef.current = false
+    setActiveIdx(idx)
+    onActiveIndexChange(idx)
     panelRefs.current.forEach((el) => {
       if (el) {
         el.scrollTop = 0
@@ -391,88 +423,86 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         if (textScroll) textScroll.scrollTop = 0
       }
     })
-  }, [isOpen, initialIndex, onActiveIndexChange])
-
-  useLayoutEffect(() => {
-    if (!isOpen) return
-
-    const targetIdx = initialIndex ?? 0
-    hasOpeningFlipRef.current = !!flipState
+    contentPanelIdxRef.current = idx
     openingFlipPendingRef.current = true
-    contentPanelIdxRef.current = targetIdx
-    const targetPanel = panelRefs.current[targetIdx]
-    const flipTarget = targetPanel?.querySelector<HTMLElement>(`.certificate-detail-flip-target[data-flip-id="cert-${targetIdx}"]`)
-    const contentTargets = targetPanel
-      ? Array.from(targetPanel.querySelectorAll<HTMLElement>('.project-detail-content > *'))
-      : []
-    let timeline: gsap.core.Timeline | null = null
 
-    const startTimeline = (flipTween: gsap.core.Timeline | null) => {
-      timeline = gsap.timeline({
-        onComplete: () => { openingFlipPendingRef.current = false },
-      })
-      if (flipTween) timeline.add(flipTween, 0)
-      if (contentTargets.length) {
-        timeline.fromTo(
-          contentTargets,
-          { opacity: 0, scale: 0.96 },
-          {
-            opacity: 1,
-            scale: 1,
-            duration: 0.45,
-            stagger: 0.04,
-            ease: 'power2.out',
-            clearProps: 'opacity,transform',
-          },
-          flipTween ? '-=0.35' : 0,
-        )
-      } else if (!flipTween) {
-        openingFlipPendingRef.current = false
+    const panel = panelRefs.current[idx]
+    const card = panel?.querySelector<HTMLElement>('.certificate-detail-flip-target') ?? null
+    const texts = panel ? Array.from(panel.querySelectorAll<HTMLElement>(TEXT_SELECTOR)) : []
+    const reduce = prefersReducedMotion()
+
+    // Where the picture has to land (measured on the real, still hidden, detail picture)
+    let flight: Flight | null = null
+    let target: ReturnType<typeof readBox> = null
+    if (flipState && card && !reduce) {
+      gsap.killTweensOf(card)
+      gsap.set(card, { clearProps: 'transform' }) // no leftover hover tilt: the measurement must be exact
+      target = readBox(card)
+      if (target) {
+        flight = createFlight(flipState.src, flipState.box)
+        flightRef.current = flight
+        hideSource(flipState.source)
+        gsap.set(card, { opacity: 0 })
+        if (root) root.dataset.flying = 'true'
       }
-      openingTimelineRef.current = timeline
     }
 
-    if (flipState && flipTarget) {
-      openingFlipRafRef.current = requestAnimationFrame(() => {
-        openingFlipRafRef.current = null
-        const rect = flipTarget.getBoundingClientRect()
-        if (import.meta.env.DEV) console.log('flip rect', rect)
-        if (rect.width <= 0 || rect.height <= 0) {
-          console.error('Certificate detail Flip target has no measurable size', flipTarget, rect)
-          onFlipComplete()
-          startTimeline(null)
-          return
-        }
-        setFlipInProgress(true)
-        const flipTween = runCertificateFlip(flipState, flipTarget, {
-          onComplete: () => {
-            setFlipInProgress(false)
-            onFlipComplete()
-          },
-        })
-        if (flipTween) {
-          startTimeline(flipTween)
-        } else {
-          setFlipInProgress(false)
-          onFlipComplete()
-          startTimeline(null)
-        }
-      })
-    } else if (flipState) {
-      onFlipComplete()
-      startTimeline(null)
-    } else {
-      startTimeline(null)
+    const complete = () => {
+      openingFlipPendingRef.current = false
+      root?.removeAttribute('data-flying')
+      onFlipCompleteRef.current()
     }
+    const tl = gsap.timeline({ paused: true, onComplete: complete })
+    openTlRef.current = tl
+
+    if (reduce) {
+      tl.to({}, { duration: 0.3 }) // no motion: only the viewer's own short fade
+    } else {
+      gsap.set(texts, { opacity: 0, scale: 0.98, transformOrigin: '0% 50%' })
+      if (flight && target && card) {
+        const landed = FLY_DURATION
+        tl.to(flight.el, { ...flight.vars(target), duration: FLY_DURATION, ease: FLY_EASE }, 0)
+        // the real picture appears under the (almost landed) flying one, which then fades out: no pop
+        tl.set(card, { opacity: 1 }, landed - 0.1)
+        tl.to(flight.el, { opacity: 0, duration: 0.2, ease: 'none' }, landed - 0.06)
+        tl.set(card, { clearProps: 'opacity' }, landed + 0.15)
+        const thisFlight = flight
+        tl.add(() => {
+          thisFlight.destroy()
+          if (flightRef.current === thisFlight) flightRef.current = null
+        }, landed + 0.15)
+      }
+      tl.to(
+        texts,
+        { opacity: 1, scale: 1, duration: 0.5, stagger: 0.045, ease: 'power2.out', clearProps: 'opacity,transform,transformOrigin' },
+        flight ? 0.24 : 0,
+      )
+    }
+
+    // start on the next frame, so the first (heavy) frame of the viewer opening can not eat the start of the motion
+    kickRafRef.current = requestAnimationFrame(() => {
+      kickRafRef.current = null
+      tl.play()
+    })
 
     return () => {
-      if (openingFlipRafRef.current !== null) cancelAnimationFrame(openingFlipRafRef.current)
-      openingFlipRafRef.current = null
-      timeline?.kill()
-      if (openingTimelineRef.current === timeline) openingTimelineRef.current = null
+      if (kickRafRef.current !== null) cancelAnimationFrame(kickRafRef.current)
+      kickRafRef.current = null
+      tl.kill()
+      if (openTlRef.current === tl) openTlRef.current = null
+      openingFlipPendingRef.current = false
+      if (flight) {
+        flight.destroy()
+        if (flightRef.current === flight) flightRef.current = null
+      }
+      if (card) gsap.set(card, { clearProps: 'opacity' })
+      gsap.set(texts, { clearProps: 'opacity,transform,transformOrigin' })
+      root?.removeAttribute('data-flying')
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialIndex])
 
+  // Next / Previous: the new panel fades in (picture + text)
   useLayoutEffect(() => {
     if (!isOpen) {
       contentPanelIdxRef.current = null
@@ -482,16 +512,13 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
     contentPanelIdxRef.current = activeIdx
     const panel = panelRefs.current[activeIdx]
-    // Include the certificate image (.certificate-detail-flip-target) here too — without
-    // this it was the only thing on the panel with no transition at all on Next/Prev,
-    // hard-cutting in while the text faded, which reads as a jarring leftover "snap".
-    const contentTargets = panel
+    const targets = panel
       ? Array.from(panel.querySelectorAll<HTMLElement>('.project-detail-content > *, .certificate-detail-flip-target'))
       : []
-    if (!contentTargets.length) return
+    if (!targets.length) return
 
     const timeline = gsap.timeline().fromTo(
-      contentTargets,
+      targets,
       { opacity: 0, scale: 0.96 },
       {
         opacity: 1,
@@ -503,20 +530,30 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       },
     )
     return () => { timeline.kill() }
-  }, [activeIdx, initialIndex, isOpen])
+  }, [activeIdx, isOpen])
 
+  // Viewer fully closed: reset everything the closing animation left behind
   useEffect(() => {
     if (isOpen) return
     closingRef.current = false
     openingFlipPendingRef.current = false
     setIsClosing(false)
-    setFlipInProgress(false)
-    closeTimelineRef.current?.kill()
-    closeTimelineRef.current = null
-    if (elevatedGridRef.current) restoreGridLayer()
-    if (closeRafRef.current !== null) cancelAnimationFrame(closeRafRef.current)
-    closeRafRef.current = null
+    stopMotion()
+    showSource()
+    const root = rootRef.current
+    if (root) {
+      gsap.set(root, { clearProps: 'opacity' })
+      root.style.removeProperty('transition')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen])
+
+  // Never leave a flying picture or a hidden card behind
+  useEffect(() => () => {
+    stopMotion()
+    showSource()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Reset scroll when activeIdx changes
   useEffect(() => {
@@ -527,26 +564,6 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       if (textScroll) textScroll.scrollTop = 0
     }
   }, [activeIdx])
-
-  useEffect(() => {
-    if (!isOpen) return
-    const timer = window.setTimeout(() => {
-      if (openingFlipPendingRef.current) return
-      const target = containerRef.current?.querySelector<HTMLElement>(
-        `.certificate-detail-flip-target[data-flip-id="cert-${activeIdx}"]`,
-      )
-      if (!target || !import.meta.env.DEV) return
-      const rect = target.getBoundingClientRect()
-      const computed = window.getComputedStyle(target)
-      console.log('[certificate panel settled]', {
-        rect,
-        opacity: computed.opacity,
-        display: computed.display,
-        visibility: computed.visibility,
-      })
-    }, 750)
-    return () => window.clearTimeout(timer)
-  }, [activeIdx, isOpen])
 
   // Mouse wheel / trackpad: switch panels without moving the viewer.
   useEffect(() => {
@@ -665,9 +682,10 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
   return (
     <div
+      ref={rootRef}
       id="project-viewer-modal"
-      className={`project-viewer fixed inset-0 min-h-[100dvh] z-50 flex flex-col overflow-hidden bg-void transition-opacity duration-300 ${
-        isOpen ? `opacity-100 ${isClosing ? 'pointer-events-none' : ''}` : 'pointer-events-none opacity-0'
+      className={`project-viewer fixed inset-0 min-h-[100dvh] z-50 flex flex-col overflow-hidden bg-void transition-[opacity,visibility] duration-300 ${
+        isOpen ? `visible opacity-100 ${isClosing ? 'pointer-events-none' : ''}` : 'invisible pointer-events-none opacity-0'
       }`}
       data-project-viewer-open={isOpen ? 'true' : 'false'}
       aria-modal="true"
@@ -847,9 +865,8 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
               {/* Right Column: Visual. Fixed on desktop, centred between the top bar and the nav bar. */}
               <div className="pv-visual-col relative order-1 mx-auto w-full md:max-w-xl lg:order-2 lg:col-span-6 lg:mx-0 lg:flex lg:h-full lg:min-h-0 lg:max-w-none lg:flex-col lg:items-center lg:justify-center lg:pb-24 lg:pt-24">
                 <GlassCard
-                  tilt={!flipInProgress}
+                  tilt
                   smooth
-                  data-flip-id={isOpen && i === (flipState ? initialIndex : activeIdx) ? `cert-${i}` : undefined}
                   className={`certificate-detail-flip-target viewer-visual group relative aspect-[4/3] lg:aspect-[16/10] w-full shrink-0 overflow-hidden bg-[#0a0d1f] !rounded-3xl p-0 shadow-2xl border border-white/20 ${
                     p.image ? 'cursor-zoom-in' : ''
                   } ${zoom?.idx === i ? 'opacity-0' : ''}`}
@@ -870,7 +887,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
                 {p.image && (
                   <p
                     aria-hidden="true"
-                    className="mt-3 w-full select-none text-center text-xs font-medium tracking-wide text-mist/70 pointer-events-none"
+                    className="pv-caption mt-3 w-full select-none text-center text-xs font-medium tracking-wide text-mist/70 pointer-events-none"
                     style={{ userSelect: 'none', WebkitUserSelect: 'none' }}
                   >
                     Click the image to enlarge
