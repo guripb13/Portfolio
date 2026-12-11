@@ -103,6 +103,10 @@ function TextScroller({ children }: { children: ReactNode }) {
  * (Real tablets in landscape already use this through the lg: classes; this only copies it to short, narrower screens.)
  */
 const LANDSCAPE_CSS = `
+.pv-controls{transition:transform .65s cubic-bezier(.22,1,.36,1)}
+@media (min-width:1024px){
+  .pv-controls-right{transform:translateX(25%)}
+}
 @media (orientation:landscape) and (max-height:520px) and (max-width:1023px){
   .pv-header{position:absolute !important;left:0;right:0;top:0;padding:.5rem 1.25rem !important;pointer-events:none}
   .pv-cred{right:1.25rem !important;top:.5rem !important}
@@ -125,8 +129,8 @@ const LANDSCAPE_CSS = `
   .pv-visual-col .viewer-visual{aspect-ratio:16/10 !important;border-radius:1.25rem !important}
   .pv-footer{position:absolute !important;left:0;right:0;bottom:.5rem !important;padding:0 1.25rem !important}
   .pv-footer-inner{display:grid !important;grid-template-columns:repeat(12,minmax(0,1fr));gap:1.5rem}
-  .pv-controls{grid-column:7 / span 6 !important}
-  .pv-controls-centered{grid-column:1 / -1 !important}
+  .pv-controls{grid-column:1 / -1 !important}
+  .pv-controls-right{transform:translateX(25%)}
   .viewer-controls-bar nav button{white-space:nowrap} /* keeps "← Prev" and "Next →" on one line */
   .pv-close{overflow-y:auto !important;padding:3.25rem 2.5rem .75rem !important} /* 2.5rem left + right keeps the conclusion card off the screen edges */
   .pv-close-card{padding:1.1rem 1.5rem !important}
@@ -134,6 +138,9 @@ const LANDSCAPE_CSS = `
   .pv-close-card p{font-size:.82rem !important;margin-top:.4rem !important;line-height:1.45 !important}
   .pv-close-card > div{margin-top:.9rem !important}
   .pv-close-card .btn{padding:.55rem 1.1rem !important;font-size:.8rem !important}
+}
+@media (prefers-reduced-motion:reduce){
+  .pv-controls{transition:none}
 }
 /* while the certificate picture is flying, the real cards underneath must not react to the pointer */
 .project-viewer[data-flying="true"] .viewer-visual{pointer-events:none}
@@ -1100,7 +1107,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
             className={`viewer-controls-bar pv-controls w-full flex items-center justify-center gap-3 ${
               activeIdx === projects.length
                 ? 'pv-controls-centered lg:col-span-12'
-                : 'lg:col-start-7 lg:col-span-6'
+                : 'pv-controls-right lg:col-span-12'
             }`}
           >
             {/* Carousel navigation bar */}
