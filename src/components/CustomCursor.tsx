@@ -20,19 +20,27 @@ const TAP_DUR = 0.4             // length of one click motion
 const TAP_DOWN = 0.1            // how much of that is the fast press-in
 const TAP_DEPTH = 0.12          // how far the ring shrinks on a hint click (0.12 = 12% smaller)
 const CURSOR_MIN_WIDTH = 768    // narrower windows (phone size) never show the custom cursor
+const RECHECK_EVERY = 0.1       // seconds between "is the thing I am wrapping still under the pointer?" checks
 
 /* ───────── Liquid (mercury) knobs ─────────
  * The ring is a droplet of liquid metal and the dot is a solid ball floating inside it.
  *  - While the dot moves inside the droplet, the droplet barely reacts.
  *  - When the dot touches the skin, the skin bulges around it and the droplet is dragged along,
  *    then wobbles back into a round shape (surface tension) when you stop.
+ *  - The dot can only push the skin out by MAX_PUSH. Past that the droplet is towed by a short "rope",
+ *    so however far or fast you drag, the shape stays a clean teardrop (no spikes, no loose fingers).
+ *  - While the ring wraps a button / link the dot never deforms the outline: it stays a crisp border.
  */
 const DOT_R = 2.5               // radius of the dot (px). Must match the dot's 5px size below
 const SKIN = 4                  // thickness of the liquid film that wraps the dot when it pushes the skin (px)
 const WAVE_SPEED = 80           // how fast ripples travel around the skin (px / s). Higher = tighter, more "metal"
 const STRETCH = 0.00018         // how much the droplet elongates along its direction of travel
-const MAX_STRETCH = 0.14        // ... and the limit of that elongation (0.14 = 14%)
+const MAX_STRETCH = 0.14        // ... and the limit of that elongation (0.14 = 14%), reached smoothly (no hard cap)
 const VOLUME = 0.5              // 0..1  how strongly the droplet keeps its volume (a bulge makes the rest slim down)
+const MAX_PUSH = 5              // the most the dot may push the skin outward (px). Bigger = a fatter teardrop while dragging
+const SKIRT = 10                // how many skin points on each side of the bulge are eased into it (bigger = softer bulge edge)
+const ROPE_RATE = 600           // how fast the droplet is pulled back when the dot gets further than MAX_PUSH (1 / s)
+const ROPE_BREAK = 600          // if the pointer is this far (px) beyond the rope, it is a jump (re-entering the window): the droplet just flies over
 
 /*
  * Look of the cursor. Everything is a CSS variable so it follows the light / dark theme.
@@ -58,7 +66,7 @@ html[data-theme="light"]{
   --pc-hot-fill: rgb(37 99 235 / .07);
 }
 /* the basics (position, opacity) are inline on the elements; these are only the looks that change with the state */
-.pc-ring path{ fill: var(--pc-fill); stroke: var(--pc-line); stroke-width: 1; transition: stroke .25s ease, fill .25s ease, stroke-width .25s ease; }
+.pc-ring path{ fill: var(--pc-fill); stroke: var(--pc-line); stroke-width: 1; stroke-linejoin: round; transition: stroke .25s ease, fill .25s ease, stroke-width .25s ease; }
 .pc-ring.is-grow path{ stroke: var(--pc-line-strong); }
 .pc-ring.is-locked path{ stroke: var(--pc-hot); fill: var(--pc-hot-fill); }
 .pc-ring.is-card-locked path{ stroke: var(--pc-hot); stroke-width: 1.5; fill: transparent; }
@@ -95,13 +103,14 @@ const DOT_INNER_STYLE: React.CSSProperties = {
  * outline of a button). Each point can be pushed in or out along its normal and behaves like a little
  * spring that is also tied to its two neighbours, so a bump travels around the skin as a ripple.
  * The dot is a solid ball: any skin point it would overlap is pushed out of the way (a pocket forms
- * around the ball). The whole droplet is a heavy spring body that is dragged by the ball once the
- * ball reaches the skin.
+ * around the ball, and its edge is eased into the calm skin so there is never a sharp corner).
+ * The whole droplet is a heavy spring body that is dragged by the ball once the ball reaches the skin.
  * ═══════════════════════════════════════════════════════════════════════════ */
 /* ENGINE-START */
 const N = 64
 const NM = N - 1
 const RC = DOT_R + SKIN
+const NEG = -1e9
 
 interface Drive {
   px: number; py: number          // the dot (pointer)
@@ -123,13 +132,21 @@ const createLiquid = () => {
   const uT = new Float64Array(N)                            // where the push wants to settle (travel stretch)
   const uP = new Float64Array(N)                            // the push at the start of the frame (to see how much the skin really moved)
   const ac = new Float64Array(N)                            // acceleration of every skin point (scratch)
+  const rq = new Float64Array(N)                            // how far the dot needs every skin point pushed (scratch)
+  const exq = new Float64Array(N)                           // ... and how much of that is more than the skin would be at anyway (scratch)
   const X = new Float64Array(N), Y = new Float64Array(N)    // final skin points (scratch)
   const seg = new Float64Array(8)
+  const skirt = new Float64Array(SKIRT + 1)                 // how much of a bulge is shared with its neighbours (smooth fall-off)
+  for (let k = 0; k <= SKIRT; k++) { const c = Math.cos((Math.PI / 2) * (k / (SKIRT + 1))); skirt[k] = c * c }
 
   const out = { x: 0, y: 0 }
   let bvx = 0, bvy = 0, bax = 0, bay = 0
-  let w = BASE, h = BASE, r = BASE / 2, vw = 0, vh = 0, vr = 0
-  let lqS = 1, spd = 0
+  let svx = 0, svy = 0 // the real (smoothed) speed of the droplet, whatever moved it: spring, rope or anything else
+  // The shape is width, height and ROUNDNESS (0 = sharp rectangle ... 1 = circle / pill), not a fixed corner radius.
+  // Roundness is always relative to the current size, so a shrinking ring can never turn into a small square.
+  let w = BASE, h = BASE, rho = 1, vw = 0, vh = 0, vrho = 0
+  let lqS = 1
+  let tow = false // the dot has the droplet on its rope
   let rw = -1, rh = -1, rr = -1 // shape the rest points were built for
   let L = 0, area0 = 0, sp = 1, half = BASE / 2
   let asleep = false, force = true
@@ -176,9 +193,11 @@ const createLiquid = () => {
   const reset = (x: number, y: number) => {
     out.x = x; out.y = y
     bvx = bvy = bax = bay = 0
-    w = h = BASE; r = BASE / 2; vw = vh = vr = 0
+    svx = svy = 0
+    w = h = BASE; rho = 1; vw = vh = vrho = 0
     u.fill(0); vu.fill(0); uT.fill(0)
-    lqS = 1; spd = 0
+    lqS = 1
+    tow = false
     rw = rh = rr = -1
     asleep = false; force = true
     sig.fill(NaN)
@@ -196,28 +215,40 @@ const createLiquid = () => {
     let flags = 0
     let restChanged = false
     let maxDu = 0
+    const x0 = out.x, y0 = out.y
+
+    // how round the target is: 1 = circle / pill (the free ring, round buttons), lower = boxier (cards, square-ish buttons)
+    const rhoT = Math.min(1, Math.max(0, I.tr / Math.max(0.5, Math.min(I.tw, I.th) / 2)))
 
     if (I.snap > 0) {
       // reduced motion: follow quickly, no wobble, no bulge
       const k = 1 - Math.exp(-dt * I.snap)
       out.x += (I.tx - out.x) * k; out.y += (I.ty - out.y) * k
-      w += (I.tw - w) * k; h += (I.th - h) * k; r += (I.tr - r) * k
-      vw = vh = vr = bvx = bvy = 0
+      w += (I.tw - w) * k; h += (I.th - h) * k; rho += (rhoT - rho) * k
+      vw = vh = vrho = bvx = bvy = svx = svy = 0
+      tow = false
       for (let i = 0; i < N; i++) { if (u[i] !== 0) maxDu = 1; u[i] = 0; vu[i] = 0 }
     } else {
-      /* 1. the shape (width / height / corner radius) is a spring: it overshoots a little and settles, like liquid finding its form */
+      /* 1. the shape (width / height / roundness) is a spring: it overshoots a little and settles, like liquid finding its form.
+       *    Roundness is its own, critically damped spring (no overshoot) and is quicker when the target is a circle / pill,
+       *    so a ring that leaves a button is already round while it is still shrinking. That is what stops the "square" ring. */
       const ns = Math.min(6, Math.ceil(dt / 0.008))
       const sdt = dt / ns
       const om2 = I.sw * I.sw, cz = 2 * I.sz * I.sw
+      const wr = I.sw * (rhoT > 0.97 ? 2.2 : 1), wr2 = wr * wr
+      const minD = Math.min(I.tw, I.th, BASE) * 0.8 // a springy shrink may never squash the ring flat
       for (let s = 0; s < ns; s++) {
         vw += (om2 * (I.tw - w) - cz * vw) * sdt; w += vw * sdt
         vh += (om2 * (I.th - h) - cz * vh) * sdt; h += vh * sdt
-        vr += (om2 * (I.tr - r) - cz * vr) * sdt; r += vr * sdt
+        if (w < minD) { w = minD; if (vw < 0) vw = 0 }
+        if (h < minD) { h = minD; if (vh < 0) vh = 0 }
+        vrho += (wr2 * (rhoT - rho) - 2 * wr * vrho) * sdt; rho += vrho * sdt
+        if (rho < 0) { rho = 0; if (vrho < 0) vrho = 0 } else if (rho > 1) { rho = 1; if (vrho > 0) vrho = 0 }
       }
     }
 
     const W = Math.max(3, w * I.f), H = Math.max(3, h * I.f)
-    const Rr = Math.min(Math.max(0, r * I.f), Math.min(W, H) / 2)
+    const Rr = rho * Math.min(W, H) / 2
     // the stroke is centred on the path, so the path sits half a stroke inside the box (same outer size as a 1px border)
     if (Math.abs(W - rw) > 0.02 || Math.abs(H - rh) > 0.02 || Math.abs(Rr - rr) > 0.02) {
       rw = W; rh = H; rr = Rr
@@ -228,12 +259,12 @@ const createLiquid = () => {
     if (I.snap <= 0) {
       lqS += (I.lq - lqS) * (1 - Math.exp(-dt * 10))
 
-      /* 2. while it travels, the droplet stretches a little along its direction of travel */
-      const bsp = Math.hypot(bvx, bvy)
-      spd += (bsp - spd) * (1 - Math.exp(-dt * 14))
-      const sigma = lqS * Math.min(MAX_STRETCH, spd * STRETCH)
+      /* 2. while it travels, the droplet stretches along its direction of travel (a smooth ellipse that keeps its area).
+       *    The stretch grows smoothly and levels off, so there is no hard limit that could show up as a kink. */
+      const spd = Math.hypot(svx, svy)
+      const sigma = lqS * MAX_STRETCH * (1 - Math.exp(-(spd * STRETCH) / MAX_STRETCH))
       if (sigma > 0.002) {
-        const ux = bvx / (bsp || 1), uy = bvy / (bsp || 1)
+        const ux = svx / spd, uy = svy / spd
         for (let i = 0; i < N; i++) {
           const vr_ = ux * rx[i] + uy * ry[i]
           const vn = ux * nx[i] + uy * ny[i]
@@ -247,13 +278,16 @@ const createLiquid = () => {
       const n = Math.min(8, Math.ceil(dt / 0.0055))
       const ddt = dt / n
       const kU = 700 - 400 * lqS            // skin stiffness: stiff when wrapping a button, soft when free
-      const cU = 2 * (0.42 + 0.4 * (1 - lqS)) * Math.sqrt(kU)
+      const cU = 2 * (0.52 + 0.38 * (1 - lqS)) * Math.sqrt(kU) // well damped: ripples die out instead of piling up into lumps
       const nu = 45 * (0.4 + 0.6 * lqS)      // viscosity: neighbouring points drag each other, which irons out jagged ripples
       const kap = Math.min(5000, (WAVE_SPEED * WAVE_SPEED) / (sp * sp)) * (0.25 + 0.75 * lqS)
       const inertia = 0.012 * lqS
       const lo = -0.35 * half, hi = 1.5 * half + 8
-      const free = Math.max(0, half - RC)
+      const free = Math.max(0, half - RC)   // how far from the centre the dot can float before it touches the skin
+      const reach = free + MAX_PUSH         // how far the rope lets the dot get from the centre
+      const capU = MAX_PUSH + 1.5           // the skin is never asked to bulge more than this
       const rc2 = RC * RC
+      const freeMode = I.dead && I.contact  // the free droplet (not wrapping anything, not gliding)
       uP.set(u)
       for (let s = 0; s < n; s++) {
         // body
@@ -266,6 +300,20 @@ const createLiquid = () => {
         bax = ex * g - bvx * I.cb; bay = ey * g - bvy * I.cb
         bvx += bax * ddt; bvy += bay * ddt
         out.x += bvx * ddt; out.y += bvy * ddt
+
+        // rope: once the dot is further than the skin can bulge, it tows the droplet, so the dot never leaves it
+        // and the skin never has to stretch into a long finger. A big jump (re-entering the window) just flies over.
+        let near = false
+        if (freeMode) {
+          const dx = I.px - out.x, dy = I.py - out.y
+          const d = Math.hypot(dx, dy)
+          if (tow) { if (d > reach + ROPE_BREAK) tow = false } else if (d <= reach + 6) tow = true
+          if (tow && d > reach) {
+            const c = ((d - reach) * (1 - Math.exp(-ddt * ROPE_RATE))) / d
+            out.x += dx * c; out.y += dy * c
+          }
+          near = tow
+        } else tow = false
 
         // skin
         for (let i = 0; i < N; i++) {
@@ -282,22 +330,50 @@ const createLiquid = () => {
           u[i] = v
         }
 
-        // the dot is solid: it pushes the skin out of its way (the skin wraps it in a thin film of liquid)
-        if (I.contact) {
+        // the dot is solid: it pushes the skin out of its way (the skin wraps it in a thin film of liquid).
+        // Only while the droplet is free and has the dot on its rope: a button outline is never deformed.
+        if (I.contact && near) {
           const qx = I.px - out.x, qy = I.py - out.y
+          let any = false
           for (let i = 0; i < N; i++) {
             const dx = qx - rx[i], dy = qy - ry[i]
             const along = dx * nx[i] + dy * ny[i]
             const perp2 = dx * dx + dy * dy - along * along
+            let req = NEG
             if (perp2 < rc2) {
-              const req = along + Math.sqrt(rc2 - perp2)
-              if (u[i] < req) { u[i] = req; if (vu[i] < 0) vu[i] = 0 }
+              req = along + Math.sqrt(rc2 - perp2)
+              if (req > capU) req = capU
+              any = true
             }
+            rq[i] = req
+            exq[i] = req > NEG ? req - uT[i] : NEG
+          }
+          if (any) {
+            // The bulge is eased into the calm skin on both sides: every point is also lifted a little by its neighbours' push
+            // (smooth fall-off, measured from where the skin would be anyway), so the bulge has no corner and no step at its edge.
+            for (let i = 0; i < N; i++) {
+              let best = rq[i]
+              for (let k = 1; k <= SKIRT; k++) {
+                const a = exq[(i + k) & NM], b = exq[(i - k + N) & NM]
+                const m = a > b ? a : b
+                if (m > 0) { const v = uT[i] + m * skirt[k]; if (v > best) best = v }
+              }
+              if (best > u[i]) { u[i] = best; if (vu[i] < 0) vu[i] = 0 }
+            }
+            // one gentle smoothing pass (never below what the dot needs): irons out any corner a fast change of direction leaves behind
+            for (let i = 0; i < N; i++) ac[i] = 0.25 * u[(i + NM) & NM] + 0.5 * u[i] + 0.25 * u[(i + 1) & NM]
+            for (let i = 0; i < N; i++) u[i] = ac[i] > rq[i] ? ac[i] : rq[i] > NEG ? rq[i] : ac[i]
           }
         }
       }
       // how much the skin moved in the last step decides whether the outline needs redrawing / the droplet can sleep
       for (let i = 0; i < N; i++) { const a = Math.abs(u[i] - uP[i]); if (a > maxDu) maxDu = a }
+      // the real speed of the droplet (used for the travel stretch)
+      if (dt > 1e-4) {
+        const k = 1 - Math.exp(-dt * 14)
+        svx += ((out.x - x0) / dt - svx) * k
+        svy += ((out.y - y0) / dt - svy) * k
+      }
     } else {
       bvx = bvy = bax = bay = 0
     }
@@ -307,12 +383,12 @@ const createLiquid = () => {
     force = false
 
     // Settled? Then stop simulating until something asks for movement again
-    if (!flags && Math.hypot(bvx, bvy) < 0.02 && Math.abs(vw) + Math.abs(vh) + Math.abs(vr) < 0.02 &&
-      Math.abs(I.tw * I.f - w * I.f) < 0.02 && Math.abs(I.th * I.f - h * I.f) < 0.02 &&
+    if (!flags && Math.hypot(bvx, bvy) < 0.02 && Math.abs(vw) + Math.abs(vh) + Math.abs(vrho) < 0.02 &&
+      Math.abs(I.tw * I.f - w * I.f) < 0.02 && Math.abs(I.th * I.f - h * I.f) < 0.02 && Math.abs(rhoT - rho) < 0.002 &&
       Math.hypot(I.tx - out.x, I.ty - out.y) < (I.dead ? 0.02 : 0.05)) {
       asleep = true
-      bvx = bvy = 0
-      vw = vh = vr = 0
+      bvx = bvy = svx = svy = 0
+      vw = vh = vrho = 0
       for (let i = 0; i < N; i++) vu[i] = 0
       sig[0] = I.px; sig[1] = I.py; sig[2] = I.tx; sig[3] = I.ty
       sig[4] = I.tw * I.f; sig[5] = I.th * I.f; sig[6] = I.tr
@@ -345,6 +421,16 @@ const createLiquid = () => {
   return { out, drive, update, path, reset }
 }
 /* ENGINE-END */
+
+/** Is this element really on screen (connected, not display:none, not visibility:hidden, not fully transparent)? */
+const isAlive = (el: HTMLElement) => {
+  if (!el.isConnected) return false
+  const cv = (el as HTMLElement & { checkVisibility?: (o?: object) => boolean }).checkVisibility
+  if (typeof cv === 'function') {
+    return cv.call(el, { checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true })
+  }
+  return true
+}
 
 export default function CustomCursor() {
   const lite = useLiteMode()
@@ -396,6 +482,7 @@ export default function CustomCursor() {
     let pressed = false
     let press = 1 // smoothed press factor (1 -> PRESS_SCALE)
     let isGliding = false
+    let checkAt = 0 // ticker time of the last "is the target still under the pointer?" check
     let rejEl: Element | null = null, rejAt = 0 // a big element that was just checked and is not wrapped: do not measure it again every frame
 
     // Cached DOM lookups: re-query at most every `ttl` ms instead of every frame
@@ -547,7 +634,8 @@ export default function CustomCursor() {
       isGliding = false
       zoneDirty = true
       // Re-evaluate what is under the cursor once the target section is reached and the blur is gone
-      evaluate(document.elementFromPoint(ptr.x, ptr.y))
+      lastTarget = document.elementFromPoint(ptr.x, ptr.y)
+      evaluate(lastTarget)
     }
 
     /* ── events (they only note what happened; all the work is done once per frame in tick) ── */
@@ -614,6 +702,27 @@ export default function CustomCursor() {
         updateMagnet()
         evaluate(lastTarget)
       }
+
+      // A few times a second, look again at what is really under the (still) pointer. Pages change under a resting mouse
+      // (a panel fades out, a section slides away, a button disappears) and no mouse event tells us. Without this the ring
+      // could stay wrapped around something that is gone, as an empty outline.
+      if (time - checkAt > RECHECK_EVERY) {
+        checkAt = time
+        if (!gliding()) {
+          if (locked && !isAlive(locked)) {
+            release()
+            setGrow(false)
+          } else {
+            const t = document.elementFromPoint(ptr.x, ptr.y)
+            if (t !== lastTarget) {
+              lastTarget = t
+              updateMagnet()
+              evaluate(t)
+            }
+          }
+        }
+      }
+
       if (zoneDirty || time - zoneAt > 0.25) {
         zoneDirty = false
         zoneAt = time
@@ -687,18 +796,19 @@ export default function CustomCursor() {
         // calm, rigid, quick
         I.kb = 630; I.kw = 0; I.cb = 50; I.dead = false; I.sw = 25; I.sz = 1; I.lq = 0; I.contact = false
       } else if (isButtonLocked) {
-        // wraps a button: a crisp outline that snaps on with a tiny liquid settle
-        I.kb = 1300; I.kw = 0; I.cb = 61; I.dead = false; I.sw = 32; I.sz = 0.85; I.lq = 0.2; I.contact = true
+        // wraps a button: a crisp outline that snaps on with a tiny liquid settle. The dot never deforms it (contact off),
+        // otherwise a pointer near the edge of the button would pinch bumps and sharp tails into the outline.
+        I.kb = 1300; I.kw = 0; I.cb = 61; I.dead = false; I.sw = 32; I.sz = 0.9; I.lq = 0.12; I.contact = false
       } else if (isCardLocked) {
         // slowly morphs into the card's border
         I.kb = 58; I.kw = 0; I.cb = 15; I.dead = false; I.sw = 7.6; I.sz = 1; I.lq = 0; I.contact = false
       } else if (linePull) {
-        I.kb = 630; I.kw = 0; I.cb = 45; I.dead = false; I.sw = 22; I.sz = 0.7; I.lq = 0.5; I.contact = false
+        I.kb = 630; I.kw = 0; I.cb = 45; I.dead = false; I.sw = 22; I.sz = 0.8; I.lq = 0.5; I.contact = false
       } else {
         // free droplet: the dot floats inside it, and drags it once it touches the skin
         const s2 = skills ? sm * sm : 1
-        I.kb = 1500 * s2; I.kw = 150 * s2; I.cb = 38 * (skills ? sm : 1)
-        I.dead = true; I.sw = 22 * sm; I.sz = 0.6; I.lq = 1; I.contact = true
+        I.kb = 1500 * s2; I.kw = 150 * s2; I.cb = 42 * (skills ? sm : 1)
+        I.dead = true; I.sw = 22 * sm; I.sz = 0.7; I.lq = 1; I.contact = true
       }
 
       const flags = eng.update(dt, I)
