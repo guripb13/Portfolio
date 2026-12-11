@@ -21,15 +21,30 @@ const TAP_DOWN = 0.1            // how much of that is the fast press-in
 const TAP_DEPTH = 0.12          // how far the ring shrinks on a hint click (0.12 = 12% smaller)
 const CURSOR_MIN_WIDTH = 768    // narrower windows (phone size) never show the custom cursor
 
+/* ───────── Liquid (mercury) knobs ─────────
+ * The ring is a droplet of liquid metal and the dot is a solid ball floating inside it.
+ *  - While the dot moves inside the droplet, the droplet barely reacts.
+ *  - When the dot touches the skin, the skin bulges around it and the droplet is dragged along,
+ *    then wobbles back into a round shape (surface tension) when you stop.
+ */
+const DOT_R = 2.5               // radius of the dot (px). Must match the dot's 5px size below
+const SKIN = 4                  // thickness of the liquid film that wraps the dot when it pushes the skin (px)
+const WAVE_SPEED = 80           // how fast ripples travel around the skin (px / s). Higher = tighter, more "metal"
+const STRETCH = 0.00018         // how much the droplet elongates along its direction of travel
+const MAX_STRETCH = 0.14        // ... and the limit of that elongation (0.14 = 14%)
+const VOLUME = 0.5              // 0..1  how strongly the droplet keeps its volume (a bulge makes the rest slim down)
+
 /*
  * Look of the cursor. Everything is a CSS variable so it follows the light / dark theme.
  *  --pc-line      idle ring colour          --pc-hot       ring colour while it wraps a button / link
  *  --pc-hot-fill  soft fill inside that ring  --pc-dot      centre dot
+ *  --pc-fill      faint liquid tint inside the idle ring (set to transparent to remove it)
  */
 const CURSOR_CSS = `
 :root{
   --pc-line: rgb(255 255 255 / .55);
   --pc-line-strong: rgb(255 255 255 / .85);
+  --pc-fill: rgb(255 255 255 / .035);
   --pc-dot: #fff;
   --pc-hot: rgb(125 180 255 / .95);
   --pc-hot-fill: rgb(61 139 255 / .08);
@@ -37,18 +52,22 @@ const CURSOR_CSS = `
 html[data-theme="light"]{
   --pc-line: rgb(14 19 38 / .5);
   --pc-line-strong: rgb(14 19 38 / .8);
+  --pc-fill: rgb(14 19 38 / .03);
   --pc-dot: #0e1326;
   --pc-hot: rgb(37 99 235 / .9);
   --pc-hot-fill: rgb(37 99 235 / .07);
 }
-/* the basics (position, size, opacity) are inline on the elements; these are only the looks that change with the state */
-.pc-ring.is-grow{ border-color: var(--pc-line-strong) !important; }
-.pc-ring.is-locked{ border-color: var(--pc-hot) !important; background-color: var(--pc-hot-fill) !important; }
-.pc-ring.is-card-locked{ border-color: var(--pc-hot) !important; border-width: 1.5px !important; background-color: transparent !important; }
-.pc-ring.is-locked ~ .pc-dot{ scale: .6; }
-.pc-ring.is-card-locked ~ .pc-dot{ scale: .85; }
+/* the basics (position, opacity) are inline on the elements; these are only the looks that change with the state */
+.pc-ring path{ fill: var(--pc-fill); stroke: var(--pc-line); stroke-width: 1; transition: stroke .25s ease, fill .25s ease, stroke-width .25s ease; }
+.pc-ring.is-grow path{ stroke: var(--pc-line-strong); }
+.pc-ring.is-locked path{ stroke: var(--pc-hot); fill: var(--pc-hot-fill); }
+.pc-ring.is-card-locked path{ stroke: var(--pc-hot); stroke-width: 1.5; fill: transparent; }
+/* the dot is two layers: the outer one is moved to the pointer, the inner one is scaled (so scaling can never shift the dot) */
+.pc-dot-i{ display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--pc-dot, #fff); transition: scale .3s cubic-bezier(.16, 1, .3, 1), background-color .25s ease; }
+.pc-ring.is-locked ~ .pc-dot .pc-dot-i{ scale: .6; }
+.pc-ring.is-card-locked ~ .pc-dot .pc-dot-i{ scale: .85; }
 /* the screen is blurring while the navigation glides: keep the cursor calm and neutral */
-html[data-nav-gliding] .pc-ring{ border-color: var(--pc-line) !important; background-color: transparent !important; }
+html[data-nav-gliding] .pc-ring path{ stroke: var(--pc-line) !important; fill: var(--pc-fill) !important; stroke-width: 1 !important; }
 /* narrow windows (phone size) and lite mode never show the custom cursor */
 @media (max-width: 767px){ .pc-ring, .pc-dot{ display: none !important; } }
 html.lite-mode .pc-ring, html.lite-mode .pc-dot{ display: none !important; }
@@ -57,19 +76,280 @@ html.lite-mode .pc-ring, html.lite-mode .pc-dot{ display: none !important; }
 /** Inline, so the cursor can never end up invisible because a stylesheet did not apply */
 const RING_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 90, pointerEvents: 'none', opacity: 0,
-  boxSizing: 'border-box', width: BASE, height: BASE, borderRadius: '50%', translate: '-50% -50%',
-  border: '1px solid var(--pc-line, rgba(255,255,255,.55))', background: 'transparent', willChange: 'transform, width, height',
-  transition: 'opacity .22s ease, border-color .25s ease, background-color .25s ease',
+  width: 1, height: 1, overflow: 'visible', willChange: 'transform',
+  transition: 'opacity .22s ease',
 }
 const DOT_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 91, pointerEvents: 'none', opacity: 0,
-  width: 5, height: 5, margin: '-2.5px 0 0 -2.5px', borderRadius: '50%', background: 'var(--pc-dot, #fff)', willChange: 'transform',
-  transition: 'opacity .22s ease, scale .3s cubic-bezier(.16, 1, .3, 1), background-color .25s ease',
+  width: 5, height: 5, margin: '-2.5px 0 0 -2.5px', willChange: 'transform',
+  transition: 'opacity .22s ease',
 }
+const DOT_INNER_STYLE: React.CSSProperties = {
+  display: 'block', width: '100%', height: '100%', borderRadius: '50%', background: 'var(--pc-dot, #fff)',
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Liquid engine (no DOM in here, only numbers)
+ *
+ * The ring is a closed skin made of 64 points that sit on a rounded rectangle (a circle, a pill, or the
+ * outline of a button). Each point can be pushed in or out along its normal and behaves like a little
+ * spring that is also tied to its two neighbours, so a bump travels around the skin as a ripple.
+ * The dot is a solid ball: any skin point it would overlap is pushed out of the way (a pocket forms
+ * around the ball). The whole droplet is a heavy spring body that is dragged by the ball once the
+ * ball reaches the skin.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+/* ENGINE-START */
+const N = 64
+const NM = N - 1
+const RC = DOT_R + SKIN
+
+interface Drive {
+  px: number; py: number          // the dot (pointer)
+  tx: number; ty: number          // where the droplet wants to be
+  tw: number; th: number; tr: number // the shape it wants (width / height / corner radius)
+  f: number                       // press + tap scale applied on top of the shape
+  kb: number; kw: number; cb: number // body spring: strong (beyond the free zone), weak (inside it), damping
+  dead: boolean                   // true: the dot floats freely inside the droplet until it touches the skin
+  sw: number; sz: number          // shape spring: speed and damping ratio
+  lq: number                      // 0 = rigid outline (buttons) ... 1 = full liquid
+  contact: boolean                // the dot may push the skin
+  snap: number                    // > 0: reduced motion, plain exponential follow at this rate, no liquid
+}
+
+const createLiquid = () => {
+  const rx = new Float64Array(N), ry = new Float64Array(N) // rest position of every skin point (relative to the droplet centre)
+  const nx = new Float64Array(N), ny = new Float64Array(N) // outward normal of every skin point
+  const u = new Float64Array(N), vu = new Float64Array(N)   // push along the normal, and its speed
+  const uT = new Float64Array(N)                            // where the push wants to settle (travel stretch)
+  const uP = new Float64Array(N)                            // the push at the start of the frame (to see how much the skin really moved)
+  const ac = new Float64Array(N)                            // acceleration of every skin point (scratch)
+  const X = new Float64Array(N), Y = new Float64Array(N)    // final skin points (scratch)
+  const seg = new Float64Array(8)
+
+  const out = { x: 0, y: 0 }
+  let bvx = 0, bvy = 0, bax = 0, bay = 0
+  let w = BASE, h = BASE, r = BASE / 2, vw = 0, vh = 0, vr = 0
+  let lqS = 1, spd = 0
+  let rw = -1, rh = -1, rr = -1 // shape the rest points were built for
+  let L = 0, area0 = 0, sp = 1, half = BASE / 2
+  let asleep = false, force = true
+  let lbx = NaN, lby = NaN
+  const sig = new Float64Array(10).fill(NaN)
+
+  /** Rest skin: points spread evenly along a rounded rectangle, starting at the middle of the right edge, clockwise */
+  const buildRest = (W: number, H: number, R0: number) => {
+    const hw = Math.max(0.5, W / 2), hh = Math.max(0.5, H / 2)
+    const rad = Math.max(0, Math.min(R0, hw, hh))
+    const a = hw - rad, b = hh - rad
+    const arc = (Math.PI * rad) / 2
+    seg[0] = 2 * b; seg[1] = arc; seg[2] = 2 * a; seg[3] = arc; seg[4] = 2 * b; seg[5] = arc; seg[6] = 2 * a; seg[7] = arc
+    L = 4 * a + 4 * b + 2 * Math.PI * rad
+    sp = L / N
+    half = Math.min(hw, hh)
+    for (let i = 0; i < N; i++) {
+      let s = (b + i * sp) % L
+      let k = 0
+      while (k < 7 && s >= seg[k]) { s -= seg[k]; k++ }
+      const t = seg[k] > 1e-9 ? s / seg[k] : 0
+      let x = 0, y = 0, cx = 0, cy = 0, ph = 0
+      switch (k) {
+        case 0: x = hw; y = -b + 2 * b * t; cx = 1; cy = 0; break
+        case 2: x = a - 2 * a * t; y = hh; cx = 0; cy = 1; break
+        case 4: x = -hw; y = b - 2 * b * t; cx = -1; cy = 0; break
+        case 6: x = -a + 2 * a * t; y = -hh; cx = 0; cy = -1; break
+        default: {
+          // the four rounded corners
+          const ox = k === 1 || k === 7 ? a : -a
+          const oy = k === 1 || k === 3 ? b : -b
+          ph = (k === 1 ? 0 : k === 3 ? 0.5 : k === 5 ? 1 : 1.5) * Math.PI + t * (Math.PI / 2)
+          cx = Math.cos(ph); cy = Math.sin(ph)
+          x = ox + rad * cx; y = oy + rad * cy
+        }
+      }
+      rx[i] = x; ry[i] = y; nx[i] = cx; ny[i] = cy
+    }
+    let A = 0
+    for (let i = 0; i < N; i++) { const j = (i + 1) & NM; A += rx[i] * ry[j] - rx[j] * ry[i] }
+    area0 = A / 2
+  }
+
+  const reset = (x: number, y: number) => {
+    out.x = x; out.y = y
+    bvx = bvy = bax = bay = 0
+    w = h = BASE; r = BASE / 2; vw = vh = vr = 0
+    u.fill(0); vu.fill(0); uT.fill(0)
+    lqS = 1; spd = 0
+    rw = rh = rr = -1
+    asleep = false; force = true
+    sig.fill(NaN)
+  }
+
+  /** Advance the droplet by dt seconds. Returns bit 1 = the droplet moved, bit 2 = its outline changed. */
+  const update = (dt: number, I: Drive) => {
+    // Nothing is asking for movement and everything has settled: do no work at all
+    if (asleep && !force &&
+      Math.abs(sig[0] - I.px) < 0.01 && Math.abs(sig[1] - I.py) < 0.01 && Math.abs(sig[2] - I.tx) < 0.01 && Math.abs(sig[3] - I.ty) < 0.01 &&
+      Math.abs(sig[4] - I.tw * I.f) < 0.01 && Math.abs(sig[5] - I.th * I.f) < 0.01 && Math.abs(sig[6] - I.tr) < 0.01 &&
+      sig[7] === (I.contact ? 1 : 0) && sig[8] === (I.dead ? 1 : 0) && sig[9] === I.lq) return 0
+    asleep = false
+
+    let flags = 0
+    let restChanged = false
+    let maxDu = 0
+
+    if (I.snap > 0) {
+      // reduced motion: follow quickly, no wobble, no bulge
+      const k = 1 - Math.exp(-dt * I.snap)
+      out.x += (I.tx - out.x) * k; out.y += (I.ty - out.y) * k
+      w += (I.tw - w) * k; h += (I.th - h) * k; r += (I.tr - r) * k
+      vw = vh = vr = bvx = bvy = 0
+      for (let i = 0; i < N; i++) { if (u[i] !== 0) maxDu = 1; u[i] = 0; vu[i] = 0 }
+    } else {
+      /* 1. the shape (width / height / corner radius) is a spring: it overshoots a little and settles, like liquid finding its form */
+      const ns = Math.min(6, Math.ceil(dt / 0.008))
+      const sdt = dt / ns
+      const om2 = I.sw * I.sw, cz = 2 * I.sz * I.sw
+      for (let s = 0; s < ns; s++) {
+        vw += (om2 * (I.tw - w) - cz * vw) * sdt; w += vw * sdt
+        vh += (om2 * (I.th - h) - cz * vh) * sdt; h += vh * sdt
+        vr += (om2 * (I.tr - r) - cz * vr) * sdt; r += vr * sdt
+      }
+    }
+
+    const W = Math.max(3, w * I.f), H = Math.max(3, h * I.f)
+    const Rr = Math.min(Math.max(0, r * I.f), Math.min(W, H) / 2)
+    // the stroke is centred on the path, so the path sits half a stroke inside the box (same outer size as a 1px border)
+    if (Math.abs(W - rw) > 0.02 || Math.abs(H - rh) > 0.02 || Math.abs(Rr - rr) > 0.02) {
+      rw = W; rh = H; rr = Rr
+      buildRest(W - 1, H - 1, Rr - 0.5)
+      restChanged = true
+    }
+
+    if (I.snap <= 0) {
+      lqS += (I.lq - lqS) * (1 - Math.exp(-dt * 10))
+
+      /* 2. while it travels, the droplet stretches a little along its direction of travel */
+      const bsp = Math.hypot(bvx, bvy)
+      spd += (bsp - spd) * (1 - Math.exp(-dt * 14))
+      const sigma = lqS * Math.min(MAX_STRETCH, spd * STRETCH)
+      if (sigma > 0.002) {
+        const ux = bvx / (bsp || 1), uy = bvy / (bsp || 1)
+        for (let i = 0; i < N; i++) {
+          const vr_ = ux * rx[i] + uy * ry[i]
+          const vn = ux * nx[i] + uy * ny[i]
+          uT[i] = sigma * (2 * vr_ * vn - (rx[i] * nx[i] + ry[i] * ny[i]))
+        }
+      } else {
+        for (let i = 0; i < N; i++) uT[i] = 0
+      }
+
+      /* 3. body spring + skin springs, in small fixed steps so the stiff springs stay stable at any frame rate */
+      const n = Math.min(8, Math.ceil(dt / 0.0055))
+      const ddt = dt / n
+      const kU = 700 - 400 * lqS            // skin stiffness: stiff when wrapping a button, soft when free
+      const cU = 2 * (0.42 + 0.4 * (1 - lqS)) * Math.sqrt(kU)
+      const nu = 45 * (0.4 + 0.6 * lqS)      // viscosity: neighbouring points drag each other, which irons out jagged ripples
+      const kap = Math.min(5000, (WAVE_SPEED * WAVE_SPEED) / (sp * sp)) * (0.25 + 0.75 * lqS)
+      const inertia = 0.012 * lqS
+      const lo = -0.35 * half, hi = 1.5 * half + 8
+      const free = Math.max(0, half - RC)
+      const rc2 = RC * RC
+      uP.set(u)
+      for (let s = 0; s < n; s++) {
+        // body
+        const ex = I.tx - out.x, ey = I.ty - out.y
+        let g = I.kw
+        if (I.dead) {
+          const dist = Math.hypot(ex, ey)
+          if (dist > free) g = I.kb * ((dist - free) / dist) + I.kw
+        } else g = I.kb
+        bax = ex * g - bvx * I.cb; bay = ey * g - bvy * I.cb
+        bvx += bax * ddt; bvy += bay * ddt
+        out.x += bvx * ddt; out.y += bvy * ddt
+
+        // skin
+        for (let i = 0; i < N; i++) {
+          const a = (i + NM) & NM, b = (i + 1) & NM
+          const lap = u[a] + u[b] - 2 * u[i]
+          const vis = vu[a] + vu[b] - 2 * vu[i]
+          ac[i] = -kU * (u[i] - uT[i]) - cU * vu[i] + kap * lap + nu * vis - inertia * (bax * nx[i] + bay * ny[i])
+        }
+        for (let i = 0; i < N; i++) vu[i] += ac[i] * ddt
+        for (let i = 0; i < N; i++) {
+          const before = u[i]
+          let v = before + vu[i] * ddt
+          if (v < lo) { v = lo; if (vu[i] < 0) vu[i] = 0 } else if (v > hi) { v = hi; if (vu[i] > 0) vu[i] = 0 }
+          u[i] = v
+        }
+
+        // the dot is solid: it pushes the skin out of its way (the skin wraps it in a thin film of liquid)
+        if (I.contact) {
+          const qx = I.px - out.x, qy = I.py - out.y
+          for (let i = 0; i < N; i++) {
+            const dx = qx - rx[i], dy = qy - ry[i]
+            const along = dx * nx[i] + dy * ny[i]
+            const perp2 = dx * dx + dy * dy - along * along
+            if (perp2 < rc2) {
+              const req = along + Math.sqrt(rc2 - perp2)
+              if (u[i] < req) { u[i] = req; if (vu[i] < 0) vu[i] = 0 }
+            }
+          }
+        }
+      }
+      // how much the skin moved in the last step decides whether the outline needs redrawing / the droplet can sleep
+      for (let i = 0; i < N; i++) { const a = Math.abs(u[i] - uP[i]); if (a > maxDu) maxDu = a }
+    } else {
+      bvx = bvy = bax = bay = 0
+    }
+
+    if (restChanged || maxDu > 0.002 || force) flags |= 2
+    if (force || Math.abs(out.x - lbx) > 0.004 || Math.abs(out.y - lby) > 0.004) { flags |= 1; lbx = out.x; lby = out.y }
+    force = false
+
+    // Settled? Then stop simulating until something asks for movement again
+    if (!flags && Math.hypot(bvx, bvy) < 0.02 && Math.abs(vw) + Math.abs(vh) + Math.abs(vr) < 0.02 &&
+      Math.abs(I.tw * I.f - w * I.f) < 0.02 && Math.abs(I.th * I.f - h * I.f) < 0.02 &&
+      Math.hypot(I.tx - out.x, I.ty - out.y) < (I.dead ? 0.02 : 0.05)) {
+      asleep = true
+      bvx = bvy = 0
+      vw = vh = vr = 0
+      for (let i = 0; i < N; i++) vu[i] = 0
+      sig[0] = I.px; sig[1] = I.py; sig[2] = I.tx; sig[3] = I.ty
+      sig[4] = I.tw * I.f; sig[5] = I.th * I.f; sig[6] = I.tr
+      sig[7] = I.contact ? 1 : 0; sig[8] = I.dead ? 1 : 0; sig[9] = I.lq
+    }
+    return flags
+  }
+
+  const f2 = (v: number) => Math.round(v * 100) / 100
+
+  /** The skin as one smooth closed curve (centred on the droplet, so moving the droplet never rewrites it) */
+  const path = () => {
+    let A = 0
+    for (let i = 0; i < N; i++) { X[i] = rx[i] + nx[i] * u[i]; Y[i] = ry[i] + ny[i] * u[i] }
+    for (let i = 0; i < N; i++) { const j = (i + 1) & NM; A += X[i] * Y[j] - X[j] * Y[i] }
+    A /= 2
+    // a liquid keeps its volume: when a bulge grows the rest of the skin slims down a little (and the other way round)
+    let k = 1
+    if (A > 1 && area0 > 1) k = Math.min(1.15, Math.max(0.85, 1 + VOLUME * lqS * (Math.sqrt(area0 / A) - 1)))
+    if (k !== 1) for (let i = 0; i < N; i++) { X[i] *= k; Y[i] *= k }
+    let d = `M${f2(X[0])} ${f2(Y[0])}`
+    for (let i = 0; i < N; i++) {
+      const i0 = (i + NM) & NM, i2 = (i + 1) & NM, i3 = (i + 2) & NM
+      d += `C${f2(X[i] + (X[i2] - X[i0]) / 6)} ${f2(Y[i] + (Y[i2] - Y[i0]) / 6)} ${f2(X[i2] - (X[i3] - X[i]) / 6)} ${f2(Y[i2] - (Y[i3] - Y[i]) / 6)} ${f2(X[i2])} ${f2(Y[i2])}`
+    }
+    return d + 'Z'
+  }
+
+  const drive: Drive = { px: 0, py: 0, tx: 0, ty: 0, tw: BASE, th: BASE, tr: BASE / 2, f: 1, kb: 0, kw: 0, cb: 0, dead: false, sw: 20, sz: 1, lq: 1, contact: false, snap: 0 }
+  return { out, drive, update, path, reset }
+}
+/* ENGINE-END */
 
 export default function CustomCursor() {
   const lite = useLiteMode()
-  const ring = useRef<HTMLDivElement>(null)
+  const ring = useRef<SVGSVGElement>(null)
+  const ringPath = useRef<SVGPathElement>(null)
   const dot = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -85,16 +365,21 @@ export default function CustomCursor() {
     }
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const r = ring.current!, d = dot.current!
+    const r = ring.current!, d = dot.current!, rp = ringPath.current!
     // "any-" also covers a mouse that is plugged into a touch device (a primary pointer that is coarse must not switch the cursor off)
-    const isDesktopPointer = () =>
-      window.matchMedia('(hover: hover) and (pointer: fine)').matches ||
-      window.matchMedia('(any-hover: hover) and (any-pointer: fine)').matches
-    const isMobile = () => window.innerWidth < CURSOR_MIN_WIDTH || !isDesktopPointer()
+    // The answer is cached: asking the browser on every single mouse event is slow
+    const mqHover = window.matchMedia('(hover: hover) and (pointer: fine)')
+    const mqAny = window.matchMedia('(any-hover: hover) and (any-pointer: fine)')
+    let desktop = false
+    const calcDesktop = () => { desktop = window.innerWidth >= CURSOR_MIN_WIDTH && (mqHover.matches || mqAny.matches) }
+    calcDesktop()
+    const isMobile = () => !desktop
     let hasMouse = !isMobile()
 
+    const eng = createLiquid()
+    const I = eng.drive
+
     const ptr = { x: window.innerWidth / 2, y: window.innerHeight / 2 }
-    const s = { x: ptr.x, y: ptr.y, w: BASE, h: BASE, r: BASE / 2 } // the ring's current (smoothed) state
     let shown = false
     let locked: HTMLElement | null = null // element the ring currently wraps
     let lockedRadius = 0
@@ -102,14 +387,16 @@ export default function CustomCursor() {
     let growSince = 0 // ticker time when the pointer landed on a card
     let timer = 0
     let magnet: HTMLElement | null = null
+    let magX: ((v: number) => unknown) | null = null
+    let magY: ((v: number) => unknown) | null = null
     let scrollRaf = 0
     let lastTarget: Element | null = null
     let moved = false
+    let dotDirty = false
     let pressed = false
     let press = 1 // smoothed press factor (1 -> PRESS_SCALE)
     let isGliding = false
-    let isSkillsFlow = false
-    let lastW = -1, lastH = -1, lastR = -1 // last values written to the DOM: width / height / radius force layout
+    let rejEl: Element | null = null, rejAt = 0 // a big element that was just checked and is not wrapped: do not measure it again every frame
 
     // Cached DOM lookups: re-query at most every `ttl` ms instead of every frame
     const qc = new Map<string, { el: Element | null; t: number }>()
@@ -122,24 +409,28 @@ export default function CustomCursor() {
       return el
     }
 
-    /* ── what the pointer is over (measured at most once per frame, not on every mouse event) ── */
+    /* ── what the pointer is over ──
+       The section boxes are measured only when the page moved (scroll / resize) or every quarter second,
+       never on every mouse event. Testing the pointer against those saved boxes costs nothing. */
     const zone = { viewer: false, work: false, skills: false, lineX: null as number | null }
+    const zr = { viewer: false, work: null as DOMRect | null, skills: null as DOMRect | null, line: null as DOMRect | null }
     let zoneDirty = true
     let zoneAt = 0
     const inside = (b: DOMRect, pad = 0) => ptr.x >= b.left - pad && ptr.x <= b.right + pad && ptr.y >= b.top - pad && ptr.y <= b.bottom + pad
+    const measureZone = () => {
+      zr.viewer = !!q('[data-project-viewer-open="true"]', 120)
+      zr.work = q<HTMLElement>('#work')?.getBoundingClientRect() ?? null
+      zr.skills = !zr.viewer ? q<HTMLElement>('[data-skills-section], #skills, [data-step="skills"]')?.getBoundingClientRect() ?? null : null
+      zr.line = !zr.viewer ? q<HTMLElement>('[data-cursor-line]')?.getBoundingClientRect() ?? null : null
+    }
     const refreshZone = () => {
-      zone.viewer = !!q('[data-project-viewer-open="true"]', 120)
-      const work = q<HTMLElement>('#work')
-      zone.work = !!work && inside(work.getBoundingClientRect())
-      const skills = !zone.viewer ? q<HTMLElement>('[data-skills-section], #skills, [data-step="skills"]') : null
-      zone.skills = !!skills && inside(skills.getBoundingClientRect(), 20)
+      zone.viewer = zr.viewer
+      zone.work = !!zr.work && inside(zr.work)
+      zone.skills = !zr.viewer && !!zr.skills && inside(zr.skills, 20)
       zone.lineX = null
-      if (!zone.viewer && !zone.work) {
-        const line = q<HTMLElement>('[data-cursor-line]')
-        if (line) {
-          const lb = line.getBoundingClientRect()
-          if (ptr.y >= lb.top - 16 && ptr.y <= lb.bottom + 16) zone.lineX = lb.left + lb.width / 2
-        }
+      if (!zr.viewer && !zone.work && zr.line) {
+        const lb = zr.line
+        if (ptr.y >= lb.top - 16 && ptr.y <= lb.bottom + 16) zone.lineX = lb.left + lb.width / 2
       }
     }
 
@@ -182,13 +473,19 @@ export default function CustomCursor() {
     /** Small controls are wrapped by the ring. Anything big (except experience cards) would give a huge ring, so it is skipped. */
     const wrappable = (el: HTMLElement) => {
       if (el.hasAttribute('data-experience-card')) return true
+      if (el === rejEl && performance.now() - rejAt < 500) return false
       const b = el.getBoundingClientRect()
-      return b.width <= MAX_WRAP_W && b.height <= MAX_WRAP_H
+      const ok = b.width <= MAX_WRAP_W && b.height <= MAX_WRAP_H
+      if (!ok) { rejEl = el; rejAt = performance.now() }
+      return ok
     }
     const gliding = () => isGliding || root.hasAttribute('data-nav-gliding')
 
     /* ── magnetic pull (elements with [data-magnetic]) ── */
-    const releaseMagnet = (el: HTMLElement) => gsap.to(el, { x: 0, y: 0, scale: 1, duration: 0.9, ease: 'elastic.out(1,0.35)', overwrite: 'auto' })
+    const releaseMagnet = (el: HTMLElement) => {
+      magX = magY = null
+      gsap.to(el, { x: 0, y: 0, scale: 1, duration: 0.9, ease: 'elastic.out(1,0.35)', overwrite: 'auto' })
+    }
     const updateMagnet = () => {
       if (gliding()) {
         if (magnet) { releaseMagnet(magnet); magnet = null }
@@ -198,13 +495,20 @@ export default function CustomCursor() {
       if (el !== magnet) {
         if (magnet) releaseMagnet(magnet)
         magnet = el
-        if (magnet) gsap.to(magnet, { scale: 1.04, duration: 0.4, ease: 'power3.out' })
+        if (magnet) {
+          gsap.killTweensOf(magnet, 'x,y')
+          gsap.to(magnet, { scale: 1.04, duration: 0.4, ease: 'power3.out' })
+          // quickTo re-uses one tween instead of creating a new one on every mouse move
+          magX = gsap.quickTo(magnet, 'x', { duration: 0.5, ease: 'power3.out' })
+          magY = gsap.quickTo(magnet, 'y', { duration: 0.5, ease: 'power3.out' })
+        }
       }
-      if (magnet) {
+      if (magnet && magX && magY) {
         const b = magnet.getBoundingClientRect()
         const cx = b.left + b.width / 2 - Number(gsap.getProperty(magnet, 'x'))
         const cy = b.top + b.height / 2 - Number(gsap.getProperty(magnet, 'y'))
-        gsap.to(magnet, { x: (ptr.x - cx) * 0.3, y: (ptr.y - cy) * 0.3, duration: 0.5, ease: 'power3.out', overwrite: 'auto' })
+        magX((ptr.x - cx) * 0.3)
+        magY((ptr.y - cy) * 0.3)
       }
     }
 
@@ -246,23 +550,22 @@ export default function CustomCursor() {
       evaluate(document.elementFromPoint(ptr.x, ptr.y))
     }
 
-    /* ── events ── */
+    /* ── events (they only note what happened; all the work is done once per frame in tick) ── */
     const onMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') {
         if (shown) show(false)
         return
       }
       hasMouse = true
-      if (isMobile()) {
+      if (!desktop) {
         if (shown) show(false)
         return
       }
       ptr.x = e.clientX; ptr.y = e.clientY
-      if (!shown) { show(true); s.x = ptr.x; s.y = ptr.y } // first move: appear at the pointer, no fly-in
-      d.style.transform = `translate3d(${ptr.x}px, ${ptr.y}px, 0)` // the dot is always exactly on the pointer
+      if (!shown) { eng.reset(ptr.x, ptr.y); show(true) } // first move: appear at the pointer, no fly-in
       lastTarget = e.target as Element | null
+      dotDirty = true
       moved = true
-      zoneDirty = true
     }
     // When the page scrolls under a still pointer, no pointer event fires: re-test what is under it.
     const scrollEval = () => {
@@ -276,6 +579,8 @@ export default function CustomCursor() {
     }
     const onScroll = throttle(scrollEval, 60)
     const onResize = () => {
+      calcDesktop()
+      zoneDirty = true
       const active = hasMouse && !isMobile()
       if (!active && shown) {
         show(false)
@@ -292,11 +597,17 @@ export default function CustomCursor() {
       if (magnet) { releaseMagnet(magnet); magnet = null }
     }
 
-    /* ── the ring: one smoothed loop ── */
+    /* ── the ring: one loop, once per frame ── */
     const tick = (time: number, dtMs: number) => {
       if (!shown) return
       if (locked && !locked.isConnected) release() // element removed from the page
       const dt = Math.min(dtMs / 1000, 0.05)
+
+      // The dot is always exactly on the pointer (written once per frame, however many mouse events came in)
+      if (dotDirty) {
+        dotDirty = false
+        d.style.transform = `translate3d(${ptr.x}px, ${ptr.y}px, 0)`
+      }
 
       if (moved) {
         moved = false
@@ -306,8 +617,9 @@ export default function CustomCursor() {
       if (zoneDirty || time - zoneAt > 0.25) {
         zoneDirty = false
         zoneAt = time
-        refreshZone()
+        measureZone()
       }
+      refreshZone()
 
       const glidingNow = gliding()
       let tx = ptr.x, ty = ptr.y, tw = BASE, th = BASE, tr = BASE / 2
@@ -318,47 +630,33 @@ export default function CustomCursor() {
         if (locked) release()
         if (magnet) { releaseMagnet(magnet); magnet = null }
         setGrow(false)
-        isSkillsFlow = false
+      } else if (locked) {
+        const b = locked.getBoundingClientRect() // live rect: follows magnet pull, tilt and scrolling
+        const pad = locked.hasAttribute('data-experience-card') ? 0 : PAD
+        tx = b.left + b.width / 2; ty = b.top + b.height / 2
+        tw = b.width + pad * 2; th = b.height + pad * 2
+        tr = lockedRadius
       } else {
-        isSkillsFlow = zone.skills
-        if (locked) {
-          const b = locked.getBoundingClientRect() // live rect: follows magnet pull, tilt and scrolling
-          const pad = locked.hasAttribute('data-experience-card') ? 0 : PAD
-          tx = b.left + b.width / 2; ty = b.top + b.height / 2
-          tw = b.width + pad * 2; th = b.height + pad * 2
-          tr = lockedRadius
-        } else {
-          tw = th = grow ? GROW_SIZE : BASE
-          tr = tw / 2
-          // Near the timeline's division line the ring is gently pulled onto it
-          if (zone.lineX !== null) {
-            const dx = ptr.x - zone.lineX
-            const absDx = Math.abs(dx)
-            const PROXIMITY = 80
-            if (absDx < PROXIMITY) {
-              linePull = true
-              tx = ptr.x - dx * Math.pow(1 - absDx / PROXIMITY, 1.35) * 0.9
-            }
+        tw = th = grow ? GROW_SIZE : BASE
+        tr = tw / 2
+        // Near the timeline's division line the ring is gently pulled onto it
+        if (zone.lineX !== null) {
+          const dx = ptr.x - zone.lineX
+          const absDx = Math.abs(dx)
+          const PROXIMITY = 80
+          if (absDx < PROXIMITY) {
+            linePull = true
+            tx = ptr.x - dx * Math.pow(1 - absDx / PROXIMITY, 1.35) * 0.9
           }
         }
       }
 
-      const m = reduced ? 8 : 1 // reduced motion: snap almost instantly
       const isCardLocked = !!locked && locked.hasAttribute('data-experience-card')
       const isButtonLocked = !!locked && !isCardLocked
-      const speedMult = glidingNow ? 1
-        : isSkillsFlow ? 0.6
-        : isCardLocked ? 0.35 // ring morphing into the experience card border
-        : 1
+      const skills = !glidingNow && zone.skills
+      const sm = glidingNow ? 1 : skills ? 0.6 : isCardLocked ? 0.35 : 1 // slower in the skills section / when morphing into a card border
 
-      const rateP = glidingNow ? 14 : isButtonLocked ? 22 : locked ? 12 : linePull ? 14 : 12
-      const rateS = glidingNow ? 14 : isButtonLocked ? 18 : 12
-
-      const kp = 1 - Math.exp(-dt * rateP * speedMult * m)
-      const ks = 1 - Math.exp(-dt * rateS * speedMult * m)
-      s.x += (tx - s.x) * kp; s.y += (ty - s.y) * kp
-      s.w += (tw - s.w) * ks; s.h += (th - s.h) * ks; s.r += (tr - s.r) * ks
-      press += ((pressed && !glidingNow ? PRESS_SCALE : 1) - press) * (1 - Math.exp(-dt * 22 * m))
+      press += ((pressed && !glidingNow ? PRESS_SCALE : 1) - press) * (1 - Math.exp(-dt * 22 * (reduced ? 8 : 1)))
 
       // "Click" hint over cards: fast press-in, springy release. Applied after smoothing so it stays quick and crisp.
       let tap = 1
@@ -379,20 +677,35 @@ export default function CustomCursor() {
           }
         }
       }
-      const f = tap * press
-      const w = s.w * f, h = s.h * f
-      const rad = Math.min(s.r * f, Math.min(w, h) / 2) // never exceeds a pill / circle while morphing
 
-      // Position: transform only (compositor), written every frame
-      r.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`
-
-      // Size: width / height / border-radius force layout, so only write when they changed
-      if (Math.abs(w - lastW) > 0.05 || Math.abs(h - lastH) > 0.05 || Math.abs(rad - lastR) > 0.05) {
-        r.style.width = `${w}px`
-        r.style.height = `${h}px`
-        r.style.borderRadius = `${rad}px`
-        lastW = w; lastH = h; lastR = rad
+      /* How the droplet should behave right now */
+      I.px = ptr.x; I.py = ptr.y
+      I.tx = tx; I.ty = ty; I.tw = tw; I.th = th; I.tr = tr
+      I.f = tap * press
+      I.snap = reduced ? 96 : 0
+      if (glidingNow) {
+        // calm, rigid, quick
+        I.kb = 630; I.kw = 0; I.cb = 50; I.dead = false; I.sw = 25; I.sz = 1; I.lq = 0; I.contact = false
+      } else if (isButtonLocked) {
+        // wraps a button: a crisp outline that snaps on with a tiny liquid settle
+        I.kb = 1300; I.kw = 0; I.cb = 61; I.dead = false; I.sw = 32; I.sz = 0.85; I.lq = 0.2; I.contact = true
+      } else if (isCardLocked) {
+        // slowly morphs into the card's border
+        I.kb = 58; I.kw = 0; I.cb = 15; I.dead = false; I.sw = 7.6; I.sz = 1; I.lq = 0; I.contact = false
+      } else if (linePull) {
+        I.kb = 630; I.kw = 0; I.cb = 45; I.dead = false; I.sw = 22; I.sz = 0.7; I.lq = 0.5; I.contact = false
+      } else {
+        // free droplet: the dot floats inside it, and drags it once it touches the skin
+        const s2 = skills ? sm * sm : 1
+        I.kb = 1500 * s2; I.kw = 150 * s2; I.cb = 38 * (skills ? sm : 1)
+        I.dead = true; I.sw = 22 * sm; I.sz = 0.6; I.lq = 1; I.contact = true
       }
+
+      const flags = eng.update(dt, I)
+      // Position: transform only (compositor), written only when the droplet actually moved
+      if (flags & 1) r.style.transform = `translate3d(${eng.out.x.toFixed(2)}px, ${eng.out.y.toFixed(2)}px, 0)`
+      // Outline: rewritten only when the shape actually changed (a still or gliding droplet costs nothing)
+      if (flags & 2) rp.setAttribute('d', eng.path())
     }
     gsap.ticker.add(tick)
 
@@ -405,6 +718,8 @@ export default function CustomCursor() {
     window.addEventListener('blur', onUp)
     window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('resize', onResize, { passive: true })
+    mqHover.addEventListener('change', calcDesktop)
+    mqAny.addEventListener('change', calcDesktop)
     root.addEventListener('pointerleave', onLeaveDoc)
     return () => {
       gsap.ticker.remove(tick)
@@ -419,6 +734,8 @@ export default function CustomCursor() {
       window.removeEventListener('blur', onUp)
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', onResize)
+      mqHover.removeEventListener('change', calcDesktop)
+      mqAny.removeEventListener('change', calcDesktop)
       root.removeEventListener('pointerleave', onLeaveDoc)
       root.classList.remove('has-cursor')
       r.classList.remove('is-grow', 'is-locked', 'is-card-locked')
@@ -437,8 +754,12 @@ export default function CustomCursor() {
   return createPortal(
     <>
       <style>{CURSOR_CSS}</style>
-      <div ref={ring} className="pc-ring" aria-hidden="true" style={lite ? { ...RING_STYLE, display: 'none' } : RING_STYLE} />
-      <div ref={dot} className="pc-dot" aria-hidden="true" style={lite ? { ...DOT_STYLE, display: 'none' } : DOT_STYLE} />
+      <svg ref={ring} className="pc-ring" aria-hidden="true" width="1" height="1" style={lite ? { ...RING_STYLE, display: 'none' } : RING_STYLE}>
+        <path ref={ringPath} d="" fill="none" stroke="rgba(255,255,255,.55)" strokeWidth="1" />
+      </svg>
+      <div ref={dot} className="pc-dot" aria-hidden="true" style={lite ? { ...DOT_STYLE, display: 'none' } : DOT_STYLE}>
+        <i className="pc-dot-i" style={DOT_INNER_STYLE} />
+      </div>
     </>,
     document.body,
   )
