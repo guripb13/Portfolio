@@ -1187,10 +1187,31 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         </div>
       )}
 
+      <div
+        className={`fixed inset-x-0 top-4 z-50 px-4 pt-[env(safe-area-inset-top)] md:hidden pointer-events-none transition-[opacity,translate] duration-300 ${
+          isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
+        }`}
+      >
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center">
+          <div className="justify-self-start">
+            <ThemeToggle className="hdr-btn" />
+          </div>
+          <span className="font-display text-base font-semibold tracking-tight text-frost">
+            Portfolio
+          </span>
+          <div className="justify-self-end">
+            <ShareButton className="hdr-btn pointer-events-auto" />
+          </div>
+        </div>
+      </div>
+
       <header
         className={`fixed inset-x-0 top-4 z-50 px-4 md:px-8 lg:px-12 pt-[env(safe-area-inset-top)] pointer-events-none transition-[opacity,translate] duration-300 ${
           isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
         }`}
+        style={isMobile
+          ? { top: 'auto', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)', paddingTop: 0 }
+          : undefined}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center md:grid-cols-[1fr_auto_1fr]">
           {/* LEFT: theme */}

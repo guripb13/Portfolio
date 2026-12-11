@@ -3,45 +3,27 @@ import { gsap, useGSAP } from '../lib/gsap'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
 import ScatterHeading from './ScatterHeading'
-import ThemeToggle from './ThemeToggle'
-import ShareButton from './ShareButton'
 interface HeroProps {
   isAppLoaded?: boolean
 }
 
 /**
  * Phones turned sideways (short screens, narrower than the tablet layout):
- *  1. Theme and Share leave the content and become round icon buttons at the far left / far right of the
- *     top bar, with the nav pill between them (same look as the tablet/desktop top bar).
+ *  1. Theme and Share move into the compact mobile header, with the nav pill at the bottom.
  *  2. The whole hero fits ONE screen: text on the left, portrait on the right at full available height,
  *     all sizes scale with the screen height so nothing runs out of the box.
  * (From 768px wide and up, the Navbar draws its own side buttons and the tablet layout is used.)
  */
 const LANDSCAPE_CSS = `
-.hero-land-btns{display:none}
 @media (orientation:landscape) and (max-height:520px) and (max-width:767px){
-  /* the in-content button row is replaced by the round buttons in the top bar */
-  .hero-btn-row{display:none !important}
-  .hero-land-btns{
-    display:flex;
-    position:absolute;
-    z-index:30;
-    left:max(1rem,env(safe-area-inset-left));
-    right:max(1rem,env(safe-area-inset-right));
-    top:calc(env(safe-area-inset-top,0px) + 1rem + 3.5px);
-    justify-content:space-between;
-    align-items:center;
-    pointer-events:none;
-  }
-  .hero-land-btns > *{pointer-events:auto}
-
+  /* The in-content button row is replaced by the compact mobile header. */
   /* ── One-screen layout: text left, portrait right ── */
   #top{height:100svh !important;min-height:0 !important}
   #top .hero-copy{
     height:100svh !important;
     min-height:0 !important;
     padding-top:calc(env(safe-area-inset-top,0px) + 4.6rem) !important;
-    padding-bottom:max(.75rem,env(safe-area-inset-bottom)) !important;
+    padding-bottom:calc(env(safe-area-inset-bottom,0px) + 4rem) !important;
     padding-left:max(1.25rem,env(safe-area-inset-left)) !important;
     padding-right:max(1.25rem,env(safe-area-inset-right)) !important;
   }
@@ -129,17 +111,11 @@ export default function Hero({ isAppLoaded = true }: HeroProps) {
     <section id="top" ref={root} className="relative min-h-svh overflow-hidden">
       <style>{LANDSCAPE_CSS}</style>
 
-      {/* Phone LANDSCAPE only: round Theme button (far left) and round Share button (far right) beside the nav pill */}
-      <div className="hero-land-btns">
-        <ThemeToggle className="hdr-btn" />
-        <ShareButton className="hdr-btn hero-fade" />
-      </div>
-
-      <div className="hero-copy relative z-10 mx-auto flex min-h-svh w-full max-w-7xl flex-col px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[calc(env(safe-area-inset-top)+4.75rem)] sm:px-8 md:grid md:items-center md:gap-8 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] md:px-12 md:pb-[clamp(4.5rem,10svh,7rem)] md:pt-[clamp(6rem,14svh,9rem)] lg:max-w-7xl lg:px-24 lg:grid-cols-[minmax(0,40rem)_auto] lg:justify-center lg:gap-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] xl:justify-normal xl:gap-12">
+      <div className="hero-copy relative z-10 mx-auto flex min-h-svh w-full max-w-7xl flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+5rem)] pt-[calc(env(safe-area-inset-top)+4.75rem)] sm:px-8 md:grid md:items-center md:gap-8 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] md:px-12 md:pb-[clamp(4.5rem,10svh,7rem)] md:pt-[clamp(6rem,14svh,9rem)] lg:max-w-7xl lg:px-24 lg:grid-cols-[minmax(0,40rem)_auto] lg:justify-center lg:gap-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] xl:justify-normal xl:gap-12">
         {/* ══════════════ PHONE LAYOUT (below md) ══════════════
-            Portrait view: eyebrow, headline, intro, two buttons, portrait that fills the rest of the screen.
+            Portrait view: eyebrow, headline, centered intro, portrait that fills the rest of the screen.
             Landscape view: two columns (text | portrait), see LANDSCAPE_CSS.
-            (The "GS" logo and the menu button come from the Navbar.) */}
+            Theme and Share controls are in the mobile header. */}
         <div className="hero-phone flex flex-1 flex-col gap-4 pb-3 pt-3 md:hidden">
           <p className="hero-fade text-[0.7rem] text-center  font-semibold uppercase tracking-[0.22em] text-mist">
             Computer Science <span className="mx-1.5 text-neon-soft">&bull;</span> SLIET
@@ -149,18 +125,12 @@ export default function Hero({ isAppLoaded = true }: HeroProps) {
   Blending creative vision with an obsession for <br /> <span className="text-neon">minor details.</span>
 </h1>
 
-          <p className="hero-fade text-[clamp(0.95rem,4vw,1.05rem)] leading-[1.6] text-mist text-justify">
+          <p className="hero-fade text-[clamp(0.95rem,4vw,1.05rem)] leading-[1.6] text-center text-mist">
             I&rsquo;m <strong className="font-semibold text-white">{resume.name}</strong> &mdash; a computer science student who cares
             about useful products, precise interfaces, and clean engineering.
           </p>
 
-          {/* Portrait view: buttons sit here. Landscape phones hide this row (see LANDSCAPE_CSS). */}
-          <div className="hero-fade hero-btn-row grid grid-cols-2 gap-3">
-            <ThemeToggle className="!w-full !justify-center !gap-2 !px-3 !py-3 whitespace-nowrap text-sm max-[359px]:!gap-1.5 max-[359px]:text-[0.8rem]" />
-            <ShareButton className="!w-full !justify-center !gap-2 !px-3 !py-3 whitespace-nowrap text-sm max-[359px]:!gap-1.5 max-[359px]:text-[0.8rem]" />
-          </div>
-
-          {/* The portrait takes whatever height is left, so the page always fills the screen */}
+          {/* The portrait fills the remaining space above the fixed mobile navigation. */}
           <Portrait
             fill
             radius="rounded-2xl"
