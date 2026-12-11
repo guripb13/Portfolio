@@ -126,6 +126,7 @@ const LANDSCAPE_CSS = `
   .pv-footer{position:absolute !important;left:0;right:0;bottom:.5rem !important;padding:0 1.25rem !important}
   .pv-footer-inner{display:grid !important;grid-template-columns:repeat(12,minmax(0,1fr));gap:1.5rem}
   .pv-controls{grid-column:7 / span 6 !important}
+  .pv-controls-centered{grid-column:1 / -1 !important}
   .viewer-controls-bar nav button{white-space:nowrap} /* keeps "← Prev" and "Next →" on one line */
   .pv-close{overflow-y:auto !important;padding:3.25rem 2.5rem .75rem !important} /* 2.5rem left + right keeps the conclusion card off the screen edges */
   .pv-close-card{padding:1.1rem 1.5rem !important}
@@ -1096,7 +1097,11 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
       <footer className="pv-footer relative shrink-0 md:absolute md:inset-x-0 md:bottom-6 z-20 px-4 lg:px-20 pointer-events-none pb-4 md:pb-0">
         <div className="pv-footer-inner mx-auto w-full max-w-7xl lg:grid lg:grid-cols-12 lg:gap-14">
           <div
-            className="viewer-controls-bar pv-controls w-full flex items-center justify-center gap-3 lg:col-start-7 lg:col-span-6"
+            className={`viewer-controls-bar pv-controls w-full flex items-center justify-center gap-3 ${
+              activeIdx === projects.length
+                ? 'pv-controls-centered lg:col-span-12'
+                : 'lg:col-start-7 lg:col-span-6'
+            }`}
           >
             {/* Carousel navigation bar */}
             <nav
