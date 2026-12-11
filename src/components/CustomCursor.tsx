@@ -1,1332 +1,445 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useLenis } from 'lenis/react'
-import { gsap, useGSAP } from '../lib/gsap'
+import { useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { gsap } from '../lib/gsap'
 import { throttle } from '../lib/perf'
-import ThemeToggle from './ThemeToggle'
+import { useLiteMode } from '../lib/liteMode'
 
-import ShareButton from './ShareButton'
-
-const links = [
-  { id: 'about', label: 'About' },
-  { id: 'work', label: 'Work' },
-  { id: 'experience', label: 'Experience' },
-  { id: 'contact', label: 'Contact' },
-]
-
-interface NavbarProps {
-  isHidden?: boolean
-}
-
-const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
-const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
-
-// Minimum and maximum scroll time in seconds.
-const MIN_DURATION = 0.8
-const MAX_DURATION = 1.8
-
-const NAV_REACH = 90
-const BORDER = 1.5
-const SNAP_AT = 0.92   // progress at which the neck lets go of the button
-
-interface NavShapeOpts {
-  w: number
-  h: number
-  p: number
-  bx: number
-  maxDist: number
-  outerR: number
-  outerBr: number
-  inset?: number
-}
-
-const f = (n: number) => Number(n.toFixed(2))
-
-/**
- * Builds the SVG path string for the nav pill and emerging Back to Home button.
- * Coordinates are local to the `.nav-shape` container (which has left: -NAV_REACH).
- * Fully separated: pill + circle, sharp join when overlapping.
- */
-function navShapePath(opts: NavShapeOpts): string {
-  const { w, h, bx, outerR, outerBr, inset = 0 } = opts
-  const x0 = NAV_REACH
-  const cy = h / 2
-  const cx = x0 + h / 2 // cap centre is x0 + h/2 for both
-  const dist = cx - bx
-
-  const top = inset
-  const bottom = Math.max(top, h - inset)
-  const R = Math.max(0, outerR - inset)
-  const Br = Math.max(0, outerBr - inset)
-  const navRight = Math.max(cx, x0 + w - outerR)
-
-  // Standard nav capsule path (clockwise)
-  const pillP = `M ${f(cx)} ${f(top)} L ${f(navRight)} ${f(top)} A ${f(R)} ${f(R)} 0 0 1 ${f(navRight)} ${f(bottom)} L ${f(cx)} ${f(bottom)} A ${f(R)} ${f(R)} 0 0 1 ${f(cx)} ${f(top)} Z`
-
-  // State 1: Button still inside the left cap
-  const minDist = outerR - outerBr
-  if (dist <= minDist) {
-    return pillP
-  }
-
-  // Freestanding button circle (clockwise)
-  const circleP = `M ${f(bx)} ${f(cy - Br)} A ${f(Br)} ${f(Br)} 0 0 1 ${f(bx)} ${f(cy + Br)} A ${f(Br)} ${f(Br)} 0 0 1 ${f(bx)} ${f(cy - Br)} Z`
-
-  // Fully separated: pill + circle, no neck
-  if (dist >= R + Br) {
-    return `${pillP} ${circleP}`
-  }
-
-  // Overlapping: plain union of the cap circle and the button circle (sharp join, no liquid neck)
-  const a = (dist * dist + R * R - Br * Br) / (2 * dist)
-  const hh = Math.sqrt(Math.max(0, R * R - a * a))
-  const ix = cx - a
-  const large = ix > bx ? 1 : 0
-
-  return (
-    `M ${f(cx)} ${f(top)} ` +
-    `L ${f(navRight)} ${f(top)} ` +
-    `A ${f(R)} ${f(R)} 0 0 1 ${f(navRight)} ${f(bottom)} ` +
-    `L ${f(cx)} ${f(bottom)} ` +
-    `A ${f(R)} ${f(R)} 0 0 1 ${f(ix)} ${f(cy + hh)} ` +
-    `A ${f(Br)} ${f(Br)} 0 ${large} 1 ${f(ix)} ${f(cy - hh)} ` +
-    `A ${f(R)} ${f(R)} 0 0 1 ${f(cx)} ${f(top)} ` +
-    `Z`
-  )
-}
+/* ───────── Tuning knobs ───────── */
+const OUTLINE = 'a, button, [role="button"], [data-magnetic]' // the ring becomes the BORDER of these
+const GROW = '[data-cursor]'   // big surfaces (cards): the ring just enlarges instead of wrapping them
+const PAD = 5                   // px gap between a button / link and the ring that wraps it
+const GRACE_MS = 150            // after leaving a target, the ring waits this long before returning to the pointer
+const BASE = 28                 // idle ring diameter (px)
+const GROW_SIZE = 38            // ring diameter over [data-cursor] cards
+const PRESS_SCALE = 0.86        // ring size while the mouse button is held (1 = no change)
+const MAX_WRAP_W = 460          // elements bigger than this are never wrapped by the ring
+const MAX_WRAP_H = 220
+const HINT_DELAY = 0.7          // seconds the ring stays calm after you land on a card, before the first "click"
+const HINT_EVERY = 1.9          // seconds between clicks while you keep hovering
+const TAP_DUR = 0.4             // length of one click motion
+const TAP_DOWN = 0.1            // how much of that is the fast press-in
+const TAP_DEPTH = 0.12          // how far the ring shrinks on a hint click (0.12 = 12% smaller)
+const CURSOR_MIN_WIDTH = 768    // narrower windows (phone size) never show the custom cursor
 
 /*
- * Fixes for the rainbow glow around the nav (they override the rules in index.css, so that file does not change):
- *  1. gemini-spin also animated an unregistered CSS variable (--gemini-angle). That forced the whole glow to repaint
- *     in one piece every 7 seconds, a periodic micro-stutter. It now only rotates (compositor only).
- *  2. Hovering the nav changed animation-duration, which makes a running animation JUMP. The speed-up is now
- *     done in Navbar.tsx through playbackRate, which is eased and never jumps.
- *  3. gemini-aura-pulse animated filter: blur() on a large layer, forever. That is the most expensive thing on the page
- *     to animate. The blur is now fixed and only opacity + scale breathe (the look is the same).
+ * Look of the cursor. Everything is a CSS variable so it follows the light / dark theme.
+ *  --pc-line      idle ring colour          --pc-hot       ring colour while it wraps a button / link
+ *  --pc-hot-fill  soft fill inside that ring  --pc-dot      centre dot
  */
-const NAV_FIX_CSS = `
-@keyframes gemini-spin {
-  from { transform: translate(-50%, -50%) rotate(0deg); }
-  to { transform: translate(-50%, -50%) rotate(360deg); }
+const CURSOR_CSS = `
+:root{
+  --pc-line: rgb(255 255 255 / .55);
+  --pc-line-strong: rgb(255 255 255 / .85);
+  --pc-dot: #fff;
+  --pc-hot: rgb(125 180 255 / .95);
+  --pc-hot-fill: rgb(61 139 255 / .08);
 }
-@keyframes gemini-aura-pulse {
-  0%, 100% { opacity: .65; transform: scale(1); }
-  50% { opacity: .88; transform: scale(1.035); }
+html[data-theme="light"]{
+  --pc-line: rgb(14 19 38 / .5);
+  --pc-line-strong: rgb(14 19 38 / .8);
+  --pc-dot: #0e1326;
+  --pc-hot: rgb(37 99 235 / .9);
+  --pc-hot-fill: rgb(37 99 235 / .07);
 }
-.group\\/nav:hover .gemini-conic-stream { animation-duration: 14s; }
-.gemini-aura-ambient { filter: blur(16px); }
+/* the basics (position, size, opacity) are inline on the elements; these are only the looks that change with the state */
+.pc-ring.is-grow{ border-color: var(--pc-line-strong) !important; }
+.pc-ring.is-locked{ border-color: var(--pc-hot) !important; background-color: var(--pc-hot-fill) !important; }
+.pc-ring.is-card-locked{ border-color: var(--pc-hot) !important; border-width: 1.5px !important; background-color: transparent !important; }
+.pc-ring.is-locked ~ .pc-dot{ scale: .6; }
+.pc-ring.is-card-locked ~ .pc-dot{ scale: .85; }
+/* the screen is blurring while the navigation glides: keep the cursor calm and neutral */
+html[data-nav-gliding] .pc-ring{ border-color: var(--pc-line) !important; background-color: transparent !important; }
+/* narrow windows (phone size) and lite mode never show the custom cursor */
+@media (max-width: 767px){ .pc-ring, .pc-dot{ display: none !important; } }
+html.lite-mode .pc-ring, html.lite-mode .pc-dot{ display: none !important; }
 `
 
-/** Floating glass pill navigation. Clicking a link blurs the whole screen while it glides to the section. */
-export default function Navbar({ isHidden = false }: NavbarProps) {
-  const lenis = useLenis()
-  const entrance = useRef<HTMLDivElement>(null)
-  const nav = useRef<HTMLDivElement>(null)
-  const ulRef = useRef<HTMLUListElement>(null)
-  const pill = useRef<HTMLSpanElement>(null)
-  const veil = useRef<HTMLDivElement>(null)
-  const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({})
-  const pillVisible = useRef(false)
-  const spyLocked = useRef(false)
-  const syncSpy = useRef<() => void>(() => {})
-  const lockTimer = useRef<number | undefined>(undefined)
-  // The running glide (a GSAP-ticker callback), or null when nothing is gliding
-  const glideRef = useRef<(() => void) | null>(null)
-  // Section the person clicked: stays highlighted until they scroll on their own (stops the highlight flipping to a neighbour on landing)
-  const pinnedRef = useRef<string | null>(null)
-  // Horizontal centres of the nav links, measured once per hover instead of on every mouse move
-  const centersRef = useRef<{ id: string; x: number }[] | null>(null)
-  // Speed of the rotating rainbow: eased with the Web Animations API so it never jumps
-  const spinRate = useRef({ v: 1 })
-  const lastVeil = useRef('')
-  const [active, setActive] = useState('')
-  const activeRef = useRef('')
-  activeRef.current = active
-  const animState = useRef({
-    focusX: 50,
-    radius: 240,
-    focusOpacity: 0,
-    baseOpacity: 0.3,
-    auraOpacity: 0.22,
-    transitSurge: 1.0,
-  })
-  const isHoveringRef = useRef(false)
-  const hoveredButtonRef = useRef<string | null>(null)
+/** Inline, so the cursor can never end up invisible because a stylesheet did not apply */
+const RING_STYLE: React.CSSProperties = {
+  position: 'fixed', left: 0, top: 0, zIndex: 90, pointerEvents: 'none', opacity: 0,
+  boxSizing: 'border-box', width: BASE, height: BASE, borderRadius: '50%', translate: '-50% -50%',
+  border: '1px solid var(--pc-line, rgba(255,255,255,.55))', background: 'transparent', willChange: 'transform, width, height',
+  transition: 'opacity .22s ease, border-color .25s ease, background-color .25s ease',
+}
+const DOT_STYLE: React.CSSProperties = {
+  position: 'fixed', left: 0, top: 0, zIndex: 91, pointerEvents: 'none', opacity: 0,
+  width: 5, height: 5, margin: '-2.5px 0 0 -2.5px', borderRadius: '50%', background: 'var(--pc-dot, #fff)', willChange: 'transform',
+  transition: 'opacity .22s ease, scale .3s cubic-bezier(.16, 1, .3, 1), background-color .25s ease',
+}
 
-  // Mobile detection (< 768px, same breakpoint as custom cursor)
-  const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
-  )
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 767px)')
-    const on = () => setIsMobile(mq.matches)
-    mq.addEventListener('change', on)
-    return () => mq.removeEventListener('change', on)
-  }, [])
-
-  // Back to top live shape stretch & button refs
-  const btnWrapperRef = useRef<HTMLDivElement>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
-  const arrowIconRef = useRef<SVGSVGElement>(null)
-  const shapeRef = useRef<HTMLDivElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
-  const springToRef = useRef<(target: 0 | 1) => void>(() => {})
-
-  // Mobile Back-to-top refs
-  const mobileBtn = useRef<HTMLButtonElement>(null)
-  const mobileRipple = useRef<HTMLSpanElement>(null)
-  const mobileTl = useRef<gsap.core.Timeline | null>(null)
-
-  // Show when active is 'work', 'experience', or 'contact'
-  const showTop = active === 'work' || active === 'experience' || active === 'contact'
-
-  // MOBILE ONLY: the back-to-top button appears once the viewport top passes
-  // this fraction of the About section (0.5 = 50%). Change to 0.3, 0.7, etc. to tune.
-  const MOBILE_ABOUT_TRIGGER = 0.5
-  const [mobileShowTop, setMobileShowTop] = useState(false)
+export default function CustomCursor() {
+  const lite = useLiteMode()
+  const ring = useRef<HTMLDivElement>(null)
+  const dot = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!isMobile) {
-      setMobileShowTop(false)
+    const root = document.documentElement
+
+    // When lite mode is active, completely disable custom cursor and magnetic effects
+    if (lite) {
+      root.classList.remove('has-cursor')
+      document.querySelectorAll<HTMLElement>('[data-magnetic]').forEach((el) => {
+        gsap.to(el, { x: 0, y: 0, scale: 1, duration: 0.3, overwrite: 'auto' })
+      })
       return
     }
-
-    let frame = 0
-    const update = () => {
-      frame = 0
-      const about = document.getElementById('about')
-      if (!about) return
-      const rect = about.getBoundingClientRect()
-      const aboutTop = rect.top + window.scrollY
-      const triggerY = aboutTop + rect.height * MOBILE_ABOUT_TRIGGER
-      setMobileShowTop(window.scrollY >= triggerY)
-    }
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update)
-    }
-
-    update()
-    window.addEventListener('scroll', schedule, { passive: true })
-    window.addEventListener('resize', schedule)
-    return () => {
-      window.removeEventListener('scroll', schedule)
-      window.removeEventListener('resize', schedule)
-      cancelAnimationFrame(frame)
-    }
-  }, [isMobile])
-
-  // Entrance animation (runs on its own wrapper so other nav animations can't kill it)
-  useGSAP(() => {
-    const el = entrance.current
-    if (!el) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      gsap.set(el, { y: 0, opacity: 1 })
-      return
-    }
-    gsap.fromTo(
-      el,
-      { y: -30, opacity: 0 },
-      {
-        y: 0,
-        opacity: 1,
-        duration: 0.8,
-        delay: 0.15,
-        ease: 'expo.out',
-        clearProps: 'transform,opacity',
-      },
-    )
-  }, { scope: entrance })
-
-  // DESKTOP: live nav-shape stretch and button emerge effect (>= 768px only)
-  useEffect(() => {
-    if (isMobile) return
-    const host = shapeRef.current
-    const body = bodyRef.current
-    const wrap = btnWrapperRef.current
-    const btn = buttonRef.current
-    const arrow = arrowIconRef.current
-    if (!host || !body || !wrap || !btn) return
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const big = window.innerWidth >= 640
-    const r = big ? 22 : 18
-    const D = big ? 58 : 50 // final distance from the nav
+    const r = ring.current!, d = dot.current!
+    // "any-" also covers a mouse that is plugged into a touch device (a primary pointer that is coarse must not switch the cursor off)
+    const isDesktopPointer = () =>
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches ||
+      window.matchMedia('(any-hover: hover) and (any-pointer: fine)').matches
+    const isMobile = () => window.innerWidth < CURSOR_MIN_WIDTH || !isDesktopPointer()
+    let hasMouse = !isMobile()
 
-    const s = { p: 0, v: 0, target: 0 as 0 | 1 }
-    let raf = 0
-    let last = 0
-    let interactive = false
-    let glowTimer = 0
-    let lastPathKey = ''
+    const ptr = { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+    const s = { x: ptr.x, y: ptr.y, w: BASE, h: BASE, r: BASE / 2 } // the ring's current (smoothed) state
+    let shown = false
+    let locked: HTMLElement | null = null // element the ring currently wraps
+    let lockedRadius = 0
+    let grow = false
+    let growSince = 0 // ticker time when the pointer landed on a card
+    let timer = 0
+    let magnet: HTMLElement | null = null
+    let scrollRaf = 0
+    let lastTarget: Element | null = null
+    let moved = false
+    let pressed = false
+    let press = 1 // smoothed press factor (1 -> PRESS_SCALE)
+    let isGliding = false
+    let isSkillsFlow = false
+    let lastW = -1, lastH = -1, lastR = -1 // last values written to the DOM: width / height / radius force layout
 
-    let navW = body.offsetWidth || 400
-    let navH = body.offsetHeight || 48
-
-    const clipEls = host.querySelectorAll<HTMLElement>('[data-clip]')
-
-    const playGlow = () => {
-      if (reduced) return
-      btn.classList.remove('is-glow')
-      void btn.offsetWidth // restart the animation
-      btn.classList.add('is-glow')
-      window.clearTimeout(glowTimer)
-      glowTimer = window.setTimeout(() => btn.classList.remove('is-glow'), 2400)
-    }
-    const stopGlow = () => {
-      window.clearTimeout(glowTimer)
-      btn.classList.remove('is-glow')
-    }
-
-    wrap.style.transformOrigin = 'center center'
-
-    const render = () => {
-      const p = s.p
-      const scale = 0.6 + 0.4 * Math.min(p, 1.05)
-
-      // Direct transform for button wrapper
-      wrap.style.transform = `translate3d(${-D * p}px, 0, 0) scale(${scale})`
-      // Fade the whole button (background, ring, arrow) so it is fully invisible while hidden behind the nav
-      const wrapOpacity = clamp((p - 0.15) / 0.45, 0, 1)
-      wrap.style.opacity = wrapOpacity.toFixed(3)
-      wrap.style.visibility = wrapOpacity === 0 ? 'hidden' : 'visible'
-      // Smooth Hermite interpolation for arrow opacity and subtle drift
-      const arrowProgress = clamp((p - 0.32) / 0.48, 0, 1)
-      const arrowT = arrowProgress * arrowProgress * (3 - 2 * arrowProgress)
-      if (arrow) {
-        arrow.style.opacity = String(arrowT)
-        arrow.style.transform = `translate3d(0, ${(5 * (1 - arrowT)).toFixed(2)}px, 0)`
-      }
-
-      // Geometry coordinates
-      const bx = NAV_REACH + r - D * p
-      const maxDist = navH / 2 - r + D * SNAP_AT
-      const outerR = navH / 2
-      const outerBr = r * scale
-
-      // Skip path rebuild when key hasn't changed
-      const clipKey = `${p.toFixed(4)}|${navW}|${navH}`
-      if (clipKey !== lastPathKey) {
-        lastPathKey = clipKey
-        const outer = navShapePath({ w: navW, h: navH, p, bx, maxDist, outerR, outerBr, inset: 0 })
-        const inner = navShapePath({ w: navW, h: navH, p, bx, maxDist, outerR, outerBr, inset: BORDER })
-        const outerVal = `path("${outer}")`
-        const innerVal = `path("${inner}")`
-        const ringVal = `path(evenodd, "${outer} ${inner}")`
-
-        clipEls.forEach((el) => {
-          const kind = el.getAttribute('data-clip')
-          const val = kind === 'outer' ? outerVal : kind === 'inner' ? innerVal : ringVal
-          el.style.clipPath = val
-          el.style.setProperty('-webkit-clip-path', val)
-        })
-      }
-
-      host.classList.add('is-ready')
-
-      const on = s.target === 1 && p > 0.7
-      if (on !== interactive) {
-        interactive = on
-        wrap.style.pointerEvents = on ? 'auto' : 'none'
-        btn.style.pointerEvents = on ? 'auto' : 'none'
-        btn.tabIndex = on ? 0 : -1
-        btn.setAttribute('aria-hidden', on ? 'false' : 'true')
-      }
+    // Cached DOM lookups: re-query at most every `ttl` ms instead of every frame
+    const qc = new Map<string, { el: Element | null; t: number }>()
+    const q = <T extends Element>(sel: string, ttl = 800): T | null => {
+      const hit = qc.get(sel)
+      const now = performance.now()
+      if (hit && now - hit.t < ttl && (!hit.el || hit.el.isConnected)) return hit.el as T | null
+      const el = document.querySelector<T>(sel)
+      qc.set(sel, { el, t: now })
+      return el
     }
 
-    const frame = (now: number) => {
-      const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 30)
-      last = now
-      const showing = s.target === 1
-      // emerge: k = 170, c = 2 * 0.78 * sqrt(170) (~2% overshoot)
-      // swallow: k = 210, c = 2 * sqrt(210) (critically damped absorption)
-      const k = showing ? 170 : 210
-      const c = showing ? 2 * 0.78 * Math.sqrt(170) : 2 * Math.sqrt(210)
-      const steps = 6
-      const h = dt / steps
-      for (let i = 0; i < steps; i++) {
-        s.v += (-k * (s.p - s.target) - c * s.v) * h
-        s.p += s.v * h
-      }
-      if (s.target === 0 && s.p < 0) {
-        s.p = 0
-        s.v = 0
-      }
-      render()
-
-      if (Math.abs(s.p - s.target) < 0.0004 && Math.abs(s.v) < 0.006) {
-        s.p = s.target
-        s.v = 0
-        render()
-        host.classList.remove('is-moving')
-        if (s.target === 1) playGlow()
-        raf = 0
-        return
-      }
-      raf = requestAnimationFrame(frame)
-    }
-
-    springToRef.current = (t) => {
-      if (t === 0) stopGlow()
-      s.target = t
-      if (reduced) {
-        s.p = t
-        s.v = 0
-        render()
-        if (t === 1) playGlow()
-        return
-      }
-      host.classList.add('is-moving')
-      if (!raf) {
-        last = performance.now()
-        raf = requestAnimationFrame(frame)
-      }
-    }
-
-    // Measure nav body dimensions using offsetWidth & offsetHeight
-    const measure = () => {
-      const w = body.offsetWidth
-      const h = body.offsetHeight
-      if (w > 0 && h > 0 && (w !== navW || h !== navH)) {
-        navW = w
-        navH = h
-        render()
-      }
-    }
-
-    const ro = new ResizeObserver(measure)
-    ro.observe(body)
-
-    render() // initial render
-
-    return () => {
-      ro.disconnect()
-      if (raf) cancelAnimationFrame(raf)
-      stopGlow()
-      host.classList.remove('is-moving')
-      springToRef.current = () => {}
-    }
-  }, [isMobile])
-
-  // MOBILE: paint the dark glass surface + thin border ring as a plain static pill (the desktop effect never runs on mobile)
-  useEffect(() => {
-    if (!isMobile) return
-    const host = shapeRef.current
-    const body = bodyRef.current
-    if (!host || !body) return
-
-    const clipEls = host.querySelectorAll<HTMLElement>('[data-clip]')
-
-    const apply = () => {
-      const w = body.offsetWidth
-      const h = body.offsetHeight
-      if (!w || !h) return
-      // bx puts the (unused) button exactly on the left cap, so navShapePath returns a plain pill
-      const base = { w, h, p: 0, bx: NAV_REACH + h / 2, maxDist: 0, outerR: h / 2, outerBr: 0 }
-      const outer = navShapePath({ ...base, inset: 0 })
-      const inner = navShapePath({ ...base, inset: BORDER })
-      clipEls.forEach((el) => {
-        const kind = el.getAttribute('data-clip')
-        const val =
-          kind === 'outer' ? `path("${outer}")`
-          : kind === 'inner' ? `path("${inner}")`
-          : `path(evenodd, "${outer} ${inner}")`
-        el.style.clipPath = val
-        el.style.setProperty('-webkit-clip-path', val)
-      })
-      host.classList.add('is-ready')
-    }
-
-    apply()
-    const ro = new ResizeObserver(apply)
-    ro.observe(body)
-    return () => ro.disconnect()
-  }, [isMobile])
-
-  // DESKTOP: drive the spring. Show instantly, hide after a tiny delay so scroll-spy flicker can't make it flap.
-  useEffect(() => {
-    if (isMobile) return
-    const id = window.setTimeout(() => springToRef.current(showTop ? 1 : 0), showTop ? 0 : 90)
-    return () => window.clearTimeout(id)
-  }, [showTop, isMobile])
-
-  // MOBILE: Build fluid bottom-center emergence timeline (< 768px)
-  useEffect(() => {
-    if (!isMobile || !mobileBtn.current) return
-    const btn = mobileBtn.current
-    const ripple = mobileRipple.current
-    const icon = btn.querySelector('svg')
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-    const tl = gsap.timeline({ paused: true })
-
-    if (reduced) {
-      gsap.set(btn, { autoAlpha: 0 })
-      tl.to(btn, { autoAlpha: 1, duration: 0.25, ease: 'power1.out' })
-    } else {
-      // starts hidden, below its resting place, squashed small like a drop at the bottom edge
-      gsap.set(btn, { autoAlpha: 0, y: 70, scaleX: 0.5, scaleY: 0.5, transformOrigin: '50% 100%' })
-      if (icon) gsap.set(icon, { y: 10, opacity: 0 })
-
-      tl
-        // 1. fade in quickly while rising
-        .to(btn, { autoAlpha: 1, duration: 0.25, ease: 'power1.out' }, 0)
-        // 2. fluid rise: stretched tall and thin, like a drop being pulled upward
-        .to(btn, { y: -10, scaleX: 0.82, scaleY: 1.32, duration: 0.45, ease: 'power3.out' }, 0)
-        // 3. heavy, syrupy settle with a wobble
-        .to(btn, { y: 0, scaleX: 1, scaleY: 1, duration: 0.75, ease: 'elastic.out(1, 0.42)' }, 0.45)
-      // 4. arrow slides up into place
-      if (icon) {
-        tl.to(icon, { y: 0, opacity: 1, duration: 0.35, ease: 'power2.out' }, 0.5)
-      }
-      // 5. glass ripple ring on landing (the "border" accent)
-      if (ripple) {
-        tl.fromTo(ripple, { scale: 1, opacity: 0.55 }, { scale: 1.9, opacity: 0, duration: 0.6, ease: 'power2.out' }, 0.62)
-      }
-    }
-
-    mobileTl.current = tl
-    if (mobileShowTop) {
-      tl.progress(1)
-    }
-    return () => {
-      tl.kill()
-      mobileTl.current = null
-    }
-  }, [isMobile])
-
-  // MOBILE: Drive timeline from mobileShowTop
-  useEffect(() => {
-    const tl = mobileTl.current
-    if (!isMobile || !tl) return
-    if (mobileShowTop) {
-      tl.timeScale(1).play()
-    } else {
-      tl.timeScale(1.3).reverse()
-    }
-  }, [mobileShowTop, isMobile])
-
-  const unlockSpy = useCallback(() => {
-    if (lockTimer.current !== undefined) {
-      window.clearTimeout(lockTimer.current)
-      lockTimer.current = undefined
-    }
-    spyLocked.current = false
-    syncSpy.current()
-  }, [])
-
-  const lockSpy = useCallback((durationMs = 1500) => {
-    if (lockTimer.current !== undefined) {
-      window.clearTimeout(lockTimer.current)
-    }
-    spyLocked.current = true
-    lockTimer.current = window.setTimeout(() => {
-      spyLocked.current = false
-      lockTimer.current = undefined
-      syncSpy.current()
-    }, durationMs)
-  }, [])
-
-    // Applies blur (and a dark tint in dark mode only) to the fixed backdrop veil during glides
-  const applyVeil = useCallback((progress: number, maxBlurPx: number) => {
-    if (!veil.current) return
-    const style = veil.current.style as CSSStyleDeclaration & { webkitBackdropFilter?: string }
-    if (progress <= 0.001) {
-      if (lastVeil.current === 'off') return
-      lastVeil.current = 'off'
-      style.backdropFilter = 'none'
-      if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = 'none'
-      style.backgroundColor = 'transparent'
-      style.opacity = '0'
-      return
-    }
-
-    // 0.25px steps: fewer expensive full-screen blur updates, no visible difference
-    const blurPx = Math.round(progress * maxBlurPx * 4) / 4
-    const isLight = document.documentElement.getAttribute('data-theme') === 'light'
-    // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
-    const tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 30) / 100).toFixed(2)})`
-    const key = `${blurPx}|${tint}`
-    if (lastVeil.current === key) return
-    lastVeil.current = key
-
-    const filterVal = `blur(${blurPx}px)`
-    style.backdropFilter = filterVal
-    if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = filterVal
-    style.backgroundColor = tint
-    style.opacity = '1'
-  }, [])
-
-  // Sliding glass indicator pill update
-  const updatePillPosition = useCallback((animate = true) => {
-    const currentActive = activeRef.current
-    const pillEl = pill.current
-    const ulEl = ulRef.current
-
-    if (!pillEl || !ulEl) return
-
-    if (!currentActive || !linkRefs.current[currentActive]) {
-      if (pillVisible.current) {
-        pillVisible.current = false
-        gsap.to(pillEl, {
-          opacity: 0,
-          duration: 0.25,
-          ease: 'power2.out',
-        })
-      }
-      return
-    }
-
-    const targetEl = linkRefs.current[currentActive]
-    const targetRect = targetEl.getBoundingClientRect()
-    const ulRect = ulEl.getBoundingClientRect()
-
-    const left = targetRect.left - ulRect.left
-    const top = targetRect.top - ulRect.top
-    const width = targetRect.width
-    const height = targetRect.height
-
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-    if (!animate || prefersReduced) {
-      pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: top,
-        width,
-        height,
-        opacity: 1,
-        filter: 'blur(0px)',
-      })
-      return
-    }
-
-    if (!pillVisible.current) {
-      pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: top,
-        width,
-        height,
-        filter: 'blur(0px)',
-      })
-      gsap.to(pillEl, {
-        opacity: 1,
-        duration: 0.25,
-        ease: 'power2.out',
-      })
-      return
-    }
-
-    gsap.killTweensOf(pillEl)
-    const tl = gsap.timeline()
-    tl.to(
-      pillEl,
-      {
-        x: left,
-        y: top,
-        width,
-        height,
-        opacity: 1,
-        duration: 0.42,
-        ease: 'power3.out',
-      },
-      0,
-    )
-    tl.to(
-      pillEl,
-      {
-        filter: 'blur(4px)',
-        duration: 0.18,
-        ease: 'power1.inOut',
-      },
-      0,
-    )
-    tl.to(
-      pillEl,
-      {
-        filter: 'blur(0px)',
-        duration: 0.24,
-        ease: 'power2.out',
-      },
-      0.18,
-    )
-  }, [])
-
-  // Measure exact position of each section button relative to the nav container
-  const getSectionTargetPct = useCallback((sectionId: string): number => {
-    if (!sectionId) return 50
-    const linkEl = linkRefs.current[sectionId]
-    const navEl = nav.current
-    if (!linkEl || !navEl) {
-      switch (sectionId) {
-        case 'about': return 16
-        case 'work': return 39
-        case 'experience': return 63
-        case 'contact': return 85
-        default: return 50
-      }
-    }
-    const navRect = navEl.getBoundingClientRect()
-    if (navRect.width === 0) return 50
-    const linkRect = linkEl.getBoundingClientRect()
-    const centerX = linkRect.left + linkRect.width / 2 - navRect.left
-    return Math.max(12, Math.min(88, (centerX / navRect.width) * 100))
-  }, [])
-
-  const applyStyles = useCallback(() => {
-    const el = nav.current
-    if (!el) return
-    const s = animState.current
-    el.style.setProperty('--gradient-focus-x', `${s.focusX.toFixed(2)}%`)
-    el.style.setProperty('--gradient-radius', `${s.radius.toFixed(1)}px`)
-    el.style.setProperty('--focus-opacity', s.focusOpacity.toFixed(3))
-    el.style.setProperty('--base-opacity', s.baseOpacity.toFixed(3))
-    el.style.setProperty('--aura-opacity', s.auraOpacity.toFixed(3))
-    el.style.setProperty('--transit-surge', s.transitSurge.toFixed(3))
-  }, [])
-
-  // Smooth transition to reduced-intensity default idle state
-  const transitionToIdle = useCallback((duration = 1.0) => {
-    gsap.killTweensOf(animState.current)
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (prefersReduced) {
-      animState.current.focusX = 50
-      animState.current.radius = 240
-      animState.current.focusOpacity = 0
-      animState.current.baseOpacity = 0.3
-      animState.current.auraOpacity = 0.22
-      animState.current.transitSurge = 1.0
-      applyStyles()
-      return
-    }
-
-    gsap.to(animState.current, {
-      focusX: 50,
-      radius: 240,
-      focusOpacity: 0,
-      baseOpacity: 0.3,
-      auraOpacity: 0.22,
-      transitSurge: 1.0,
-      duration,
-      ease: 'power2.inOut',
-      onUpdate: applyStyles,
-    })
-  }, [applyStyles])
-
-  // Smooth transition between buttons / sections with sudden gradual intensity increase in mid-flight returning to normal
-  const animateGradientTransition = useCallback(
-    (targetX: number, customDuration?: number) => {
-      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (prefersReduced) {
-        gsap.killTweensOf(animState.current)
-        animState.current.focusX = targetX
-        animState.current.radius = 50
-        animState.current.focusOpacity = 1.0
-        animState.current.baseOpacity = 0.08
-        animState.current.auraOpacity = 0.85
-        animState.current.transitSurge = 1.0
-        applyStyles()
-        return
-      }
-
-      const currentX = animState.current.focusX
-      const distance = Math.abs(targetX - currentX)
-      // Duration scales slightly with distance across the navbar
-      const duration = customDuration ?? clamp(0.55 + (distance / 100) * 0.35, 0.58, 0.88)
-
-      gsap.killTweensOf(animState.current)
-      const tl = gsap.timeline()
-
-      // 1. Move position smoothly across navbar from previous button to newer button
-      tl.to(
-        animState.current,
-        {
-          focusX: targetX,
-          duration,
-          ease: 'power2.inOut',
-          onUpdate: applyStyles,
-        },
-        0,
-      )
-
-      // 2. Lock in focused active opacities
-      tl.to(
-        animState.current,
-        {
-          focusOpacity: 1.0,
-          baseOpacity: 0.08,
-          auraOpacity: 0.85,
-          duration: Math.min(0.25, duration * 0.4),
-          ease: 'power1.out',
-        },
-        0,
-      )
-
-      // 3. Radius breathes open slightly in mid-flight then condenses tightly (50px) at target
-      tl.to(
-        animState.current,
-        {
-          radius: Math.min(68, Math.max(50, animState.current.radius + 18)),
-          duration: duration * 0.42,
-          ease: 'sine.out',
-        },
-        0,
-      )
-      tl.to(
-        animState.current,
-        {
-          radius: 50,
-          duration: duration * 0.58,
-          ease: 'sine.inOut',
-        },
-        duration * 0.42,
-      )
-
-      // 4. Sudden gradual intensity surge in mid-flight that returns smoothly to normal
-      // "The intensity of the gradients while transiting should be normal, then a sudden gradual increase, and then goes to normal."
-      tl.to(
-        animState.current,
-        {
-          transitSurge: 1.9,
-          duration: duration * 0.42,
-          ease: 'power2.out',
-        },
-        0,
-      )
-      tl.to(
-        animState.current,
-        {
-          transitSurge: 1.0,
-          duration: duration * 0.58,
-          ease: 'power2.inOut',
-        },
-        duration * 0.42,
-      )
-    },
-    [applyStyles],
-  )
-
-  // When active section switches via scroll or navigation, smoothly glide the gradient focus to that button or transition to idle
-  useEffect(() => {
-    if (!isHoveringRef.current) {
-      if (active && active !== 'top') {
-        const targetX = getSectionTargetPct(active)
-        animateGradientTransition(targetX)
-      } else {
-        transitionToIdle(1.0)
-      }
-    }
-  }, [active, getSectionTargetPct, transitionToIdle, animateGradientTransition])
-
-  useLayoutEffect(() => {
-    updatePillPosition(true)
-  }, [active, updatePillPosition])
-
-  useEffect(() => {
-    const handleResize = () => {
-      updatePillPosition(false)
-      if (!isHoveringRef.current) {
-        if (activeRef.current && activeRef.current !== 'top') {
-          const targetX = getSectionTargetPct(activeRef.current)
-          animState.current.focusX = targetX
-          animState.current.radius = 50
-          animState.current.focusOpacity = 1.0
-          animState.current.baseOpacity = 0.08
-          animState.current.auraOpacity = 0.85
-          animState.current.transitSurge = 1.0
-          applyStyles()
-        } else {
-          transitionToIdle(0.3)
+    /* ── what the pointer is over (measured at most once per frame, not on every mouse event) ── */
+    const zone = { viewer: false, work: false, skills: false, lineX: null as number | null }
+    let zoneDirty = true
+    let zoneAt = 0
+    const inside = (b: DOMRect, pad = 0) => ptr.x >= b.left - pad && ptr.x <= b.right + pad && ptr.y >= b.top - pad && ptr.y <= b.bottom + pad
+    const refreshZone = () => {
+      zone.viewer = !!q('[data-project-viewer-open="true"]', 120)
+      const work = q<HTMLElement>('#work')
+      zone.work = !!work && inside(work.getBoundingClientRect())
+      const skills = !zone.viewer ? q<HTMLElement>('[data-skills-section], #skills, [data-step="skills"]') : null
+      zone.skills = !!skills && inside(skills.getBoundingClientRect(), 20)
+      zone.lineX = null
+      if (!zone.viewer && !zone.work) {
+        const line = q<HTMLElement>('[data-cursor-line]')
+        if (line) {
+          const lb = line.getBoundingClientRect()
+          if (ptr.y >= lb.top - 16 && ptr.y <= lb.bottom + 16) zone.lineX = lb.left + lb.width / 2
         }
       }
     }
-    const onResize = () => {
-      centersRef.current = null // link positions changed: measure again on the next hover
-      handleResize()
-    }
-    window.addEventListener('resize', onResize)
-    document.fonts?.ready.then(() => onResize())
-    return () => {
-      window.removeEventListener('resize', onResize)
-      if (lockTimer.current !== undefined) {
-        window.clearTimeout(lockTimer.current)
-      }
-      if (glideRef.current) {
-        gsap.ticker.remove(glideRef.current)
-        glideRef.current = null
-      }
-    }
-  }, [applyStyles, getSectionTargetPct, transitionToIdle, updatePillPosition])
 
-  /* ───────── Scroll-spy: the section covering the most of the screen wins ───────── */
-  useEffect(() => {
-    const ids = ['top', ...links.map((l) => l.id)]
-    let frame = 0
-    // A neighbouring section must cover this much MORE of the screen before the highlight leaves the current one.
-    // Without it the highlight flickers back and forth while two sections are about equally visible.
-    const HYSTERESIS = 0.12
+    // The system cursor is hidden only while the custom one is really on screen, so there is never a moment with no cursor at all
+    const show = (on: boolean) => {
+      shown = on
+      r.style.opacity = on ? '1' : '0'
+      d.style.opacity = on ? '1' : '0'
+      root.classList.toggle('has-cursor', on)
+    }
 
-    const update = () => {
-      frame = 0
-      if (spyLocked.current) return // paused while a nav click is gliding
-      // After a click the chosen section stays highlighted until the person scrolls on their own
-      if (pinnedRef.current !== null) {
-        setActive(pinnedRef.current)
+    /* ── lock / release ── */
+    const lock = (el: HTMLElement) => {
+      window.clearTimeout(timer); timer = 0 // hovering a target cancels any pending return
+      if (locked === el) return
+      locked = el
+      const isExpCard = el.hasAttribute('data-experience-card')
+      const cs = getComputedStyle(el)
+      const b = el.getBoundingClientRect()
+      const raw = cs.borderTopLeftRadius
+      const px = raw.endsWith('%') ? (parseFloat(raw) / 100) * Math.min(b.width, b.height) : parseFloat(raw) || 0
+      lockedRadius = isExpCard ? px : Math.max(px + PAD, 10)
+      r.classList.remove('is-grow')
+      r.classList.add('is-locked')
+      r.classList.toggle('is-card-locked', isExpCard)
+    }
+    const release = () => {
+      timer = 0
+      if (!locked) return
+      locked = null
+      r.classList.remove('is-locked', 'is-card-locked')
+      r.classList.toggle('is-grow', grow)
+    }
+    const scheduleRelease = () => {
+      if (locked && !timer) {
+        const isExpCard = locked.hasAttribute('data-experience-card')
+        timer = window.setTimeout(release, isExpCard ? 40 : GRACE_MS)
+      }
+    }
+    /** Small controls are wrapped by the ring. Anything big (except experience cards) would give a huge ring, so it is skipped. */
+    const wrappable = (el: HTMLElement) => {
+      if (el.hasAttribute('data-experience-card')) return true
+      const b = el.getBoundingClientRect()
+      return b.width <= MAX_WRAP_W && b.height <= MAX_WRAP_H
+    }
+    const gliding = () => isGliding || root.hasAttribute('data-nav-gliding')
+
+    /* ── magnetic pull (elements with [data-magnetic]) ── */
+    const releaseMagnet = (el: HTMLElement) => gsap.to(el, { x: 0, y: 0, scale: 1, duration: 0.9, ease: 'elastic.out(1,0.35)', overwrite: 'auto' })
+    const updateMagnet = () => {
+      if (gliding()) {
+        if (magnet) { releaseMagnet(magnet); magnet = null }
         return
       }
+      const el = lastTarget?.closest<HTMLElement>('[data-magnetic]') ?? null
+      if (el !== magnet) {
+        if (magnet) releaseMagnet(magnet)
+        magnet = el
+        if (magnet) gsap.to(magnet, { scale: 1.04, duration: 0.4, ease: 'power3.out' })
+      }
+      if (magnet) {
+        const b = magnet.getBoundingClientRect()
+        const cx = b.left + b.width / 2 - Number(gsap.getProperty(magnet, 'x'))
+        const cy = b.top + b.height / 2 - Number(gsap.getProperty(magnet, 'y'))
+        gsap.to(magnet, { x: (ptr.x - cx) * 0.3, y: (ptr.y - cy) * 0.3, duration: 0.5, ease: 'power3.out', overwrite: 'auto' })
+      }
+    }
 
-      const vh = window.innerHeight
-      const atBottom = window.scrollY > 100 && vh + window.scrollY >= document.documentElement.scrollHeight - 4
+    const setGrow = (on: boolean) => {
+      if (on === grow) return
+      grow = on
+      if (on) growSince = gsap.ticker.time // restart the delay for every new card
+      if (!locked) r.classList.toggle('is-grow', on)
+    }
 
-      let best = ''
-      if (atBottom) {
-        best = 'contact' // short last section: reaching the bottom always means Contact
+    const evaluate = (t: Element | null) => {
+      if (gliding()) {
+        if (locked) release()
+        setGrow(false)
+        return
+      }
+      const el = t?.closest<HTMLElement>(OUTLINE) ?? null
+      // Buttons / links are wrapped by the ring. Big cards ([data-cursor]) are skipped here and only make the ring grow.
+      if (el && !el.matches(GROW)) {
+        if (el === locked) { window.clearTimeout(timer); timer = 0; setGrow(false); return }
+        if (wrappable(el)) { lock(el); setGrow(false); return }
+      }
+      scheduleRelease() // not over a target: start the grace window (only if the ring is wrapping something)
+      setGrow(!!t?.closest(GROW))
+    }
+
+    /* ── glide (navigation blur) ── */
+    const onGlideStart = () => {
+      isGliding = true
+      release()
+      if (magnet) { releaseMagnet(magnet); magnet = null }
+      setGrow(false)
+      r.classList.remove('is-grow')
+    }
+    const onGlideEnd = () => {
+      isGliding = false
+      zoneDirty = true
+      // Re-evaluate what is under the cursor once the target section is reached and the blur is gone
+      evaluate(document.elementFromPoint(ptr.x, ptr.y))
+    }
+
+    /* ── events ── */
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        if (shown) show(false)
+        return
+      }
+      hasMouse = true
+      if (isMobile()) {
+        if (shown) show(false)
+        return
+      }
+      ptr.x = e.clientX; ptr.y = e.clientY
+      if (!shown) { show(true); s.x = ptr.x; s.y = ptr.y } // first move: appear at the pointer, no fly-in
+      d.style.transform = `translate3d(${ptr.x}px, ${ptr.y}px, 0)` // the dot is always exactly on the pointer
+      lastTarget = e.target as Element | null
+      moved = true
+      zoneDirty = true
+    }
+    // When the page scrolls under a still pointer, no pointer event fires: re-test what is under it.
+    const scrollEval = () => {
+      zoneDirty = true
+      if (gliding() || scrollRaf || !shown || !hasMouse || isMobile()) return
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0
+        lastTarget = document.elementFromPoint(ptr.x, ptr.y)
+        evaluate(lastTarget)
+      })
+    }
+    const onScroll = throttle(scrollEval, 60)
+    const onResize = () => {
+      const active = hasMouse && !isMobile()
+      if (!active && shown) {
+        show(false)
+        release()
+        if (magnet) { releaseMagnet(magnet); magnet = null }
+      }
+    }
+    const onDown = (e: PointerEvent) => { if (e.pointerType !== 'touch' && e.button === 0) pressed = true }
+    const onUp = () => { pressed = false }
+    const onLeaveDoc = () => {
+      show(false)
+      pressed = false
+      window.clearTimeout(timer); release()
+      if (magnet) { releaseMagnet(magnet); magnet = null }
+    }
+
+    /* ── the ring: one smoothed loop ── */
+    const tick = (time: number, dtMs: number) => {
+      if (!shown) return
+      if (locked && !locked.isConnected) release() // element removed from the page
+      const dt = Math.min(dtMs / 1000, 0.05)
+
+      if (moved) {
+        moved = false
+        updateMagnet()
+        evaluate(lastTarget)
+      }
+      if (zoneDirty || time - zoneAt > 0.25) {
+        zoneDirty = false
+        zoneAt = time
+        refreshZone()
+      }
+
+      const glidingNow = gliding()
+      let tx = ptr.x, ty = ptr.y, tw = BASE, th = BASE, tr = BASE / 2
+      let linePull = false
+
+      if (glidingNow) {
+        // While the page glides and blurs, the cursor is a calm, non-interactive ring
+        if (locked) release()
+        if (magnet) { releaseMagnet(magnet); magnet = null }
+        setGrow(false)
+        isSkillsFlow = false
       } else {
-        const visibleOf: Record<string, number> = {}
-        let bestVisible = 0
-        for (const id of ids) {
-          const el = document.getElementById(id)
-          if (!el) continue
-          const r = el.getBoundingClientRect()
-          const visible = Math.min(r.bottom, vh) - Math.max(r.top, 0) // px of this section on screen
-          visibleOf[id] = visible
-          if (visible > bestVisible) {
-            bestVisible = visible
-            best = id
+        isSkillsFlow = zone.skills
+        if (locked) {
+          const b = locked.getBoundingClientRect() // live rect: follows magnet pull, tilt and scrolling
+          const pad = locked.hasAttribute('data-experience-card') ? 0 : PAD
+          tx = b.left + b.width / 2; ty = b.top + b.height / 2
+          tw = b.width + pad * 2; th = b.height + pad * 2
+          tr = lockedRadius
+        } else {
+          tw = th = grow ? GROW_SIZE : BASE
+          tr = tw / 2
+          // Near the timeline's division line the ring is gently pulled onto it
+          if (zone.lineX !== null) {
+            const dx = ptr.x - zone.lineX
+            const absDx = Math.abs(dx)
+            const PROXIMITY = 80
+            if (absDx < PROXIMITY) {
+              linePull = true
+              tx = ptr.x - dx * Math.pow(1 - absDx / PROXIMITY, 1.35) * 0.9
+            }
           }
         }
-        const current = activeRef.current || 'top'
-        if (best !== current && (visibleOf[current] ?? 0) > 0 && bestVisible < visibleOf[current] + vh * HYSTERESIS) {
-          best = current // not clearly beaten: stay on the current section
+      }
+
+      const m = reduced ? 8 : 1 // reduced motion: snap almost instantly
+      const isCardLocked = !!locked && locked.hasAttribute('data-experience-card')
+      const isButtonLocked = !!locked && !isCardLocked
+      const speedMult = glidingNow ? 1
+        : isSkillsFlow ? 0.6
+        : isCardLocked ? 0.35 // ring morphing into the experience card border
+        : 1
+
+      const rateP = glidingNow ? 14 : isButtonLocked ? 22 : locked ? 12 : linePull ? 14 : 12
+      const rateS = glidingNow ? 14 : isButtonLocked ? 18 : 12
+
+      const kp = 1 - Math.exp(-dt * rateP * speedMult * m)
+      const ks = 1 - Math.exp(-dt * rateS * speedMult * m)
+      s.x += (tx - s.x) * kp; s.y += (ty - s.y) * kp
+      s.w += (tw - s.w) * ks; s.h += (th - s.h) * ks; s.r += (tr - s.r) * ks
+      press += ((pressed && !glidingNow ? PRESS_SCALE : 1) - press) * (1 - Math.exp(-dt * 22 * m))
+
+      // "Click" hint over cards: fast press-in, springy release. Applied after smoothing so it stays quick and crisp.
+      let tap = 1
+      if (!glidingNow && grow && !locked && !reduced) {
+        const e = time - growSince - HINT_DELAY
+        if (e >= 0) {
+          const p = e % HINT_EVERY
+          if (p < TAP_DUR) {
+            if (p < TAP_DOWN) {
+              const k = p / TAP_DOWN
+              tap = 1 - TAP_DEPTH * (1 - Math.pow(1 - k, 3)) // fast ease-out down
+            } else {
+              const k = (p - TAP_DOWN) / (TAP_DUR - TAP_DOWN)
+              const c1 = 1.7, c3 = c1 + 1
+              const back = 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2) // springy overshoot
+              tap = 1 - TAP_DEPTH + TAP_DEPTH * back
+            }
+          }
         }
       }
-      setActive(best === 'top' ? '' : best)
-    }
+      const f = tap * press
+      const w = s.w * f, h = s.h * f
+      const rad = Math.min(s.r * f, Math.min(w, h) / 2) // never exceeds a pill / circle while morphing
 
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(update)
-    }
-    const onScrollSpy = throttle(schedule, 100)
+      // Position: transform only (compositor), written every frame
+      r.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`
 
-    syncSpy.current = update
-    update()
-    window.addEventListener('scroll', onScrollSpy, { passive: true })
-    window.addEventListener('resize', schedule)
+      // Size: width / height / border-radius force layout, so only write when they changed
+      if (Math.abs(w - lastW) > 0.05 || Math.abs(h - lastH) > 0.05 || Math.abs(rad - lastR) > 0.05) {
+        r.style.width = `${w}px`
+        r.style.height = `${h}px`
+        r.style.borderRadius = `${rad}px`
+        lastW = w; lastH = h; lastR = rad
+      }
+    }
+    gsap.ticker.add(tick)
+
+    window.addEventListener('nav-glide-start', onGlideStart)
+    window.addEventListener('nav-glide-end', onGlideEnd)
+    window.addEventListener('pointermove', onMove, { passive: true })
+    window.addEventListener('pointerdown', onDown, { passive: true })
+    window.addEventListener('pointerup', onUp, { passive: true })
+    window.addEventListener('pointercancel', onUp, { passive: true })
+    window.addEventListener('blur', onUp)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onResize, { passive: true })
+    root.addEventListener('pointerleave', onLeaveDoc)
     return () => {
-      window.removeEventListener('scroll', onScrollSpy)
-      window.removeEventListener('resize', schedule)
-      cancelAnimationFrame(frame)
-    }
-  }, [])
-
-  // The person scrolls on their own (wheel, touch, keys): stop a running glide and let the scroll-spy take over again
-  useEffect(() => {
-    const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '])
-    const onUserScroll = () => {
-      if (glideRef.current) {
-        gsap.ticker.remove(glideRef.current)
-        glideRef.current = null
-        applyVeil(0, 0)
-        document.documentElement.removeAttribute('data-nav-gliding')
-        window.dispatchEvent(new CustomEvent('nav-glide-end'))
-        unlockSpy()
+      gsap.ticker.remove(tick)
+      window.clearTimeout(timer)
+      cancelAnimationFrame(scrollRaf)
+      window.removeEventListener('nav-glide-start', onGlideStart)
+      window.removeEventListener('nav-glide-end', onGlideEnd)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('blur', onUp)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onResize)
+      root.removeEventListener('pointerleave', onLeaveDoc)
+      root.classList.remove('has-cursor')
+      r.classList.remove('is-grow', 'is-locked', 'is-card-locked')
+      show(false)
+      if (magnet) {
+        releaseMagnet(magnet)
+        magnet = null
       }
-      if (pinnedRef.current !== null) {
-        pinnedRef.current = null
-        syncSpy.current()
-      }
+      document.querySelectorAll<HTMLElement>('[data-magnetic]').forEach((el) => {
+        gsap.to(el, { x: 0, y: 0, scale: 1, duration: 0.3, overwrite: 'auto' })
+      })
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(e.key)) onUserScroll()
-    }
+  }, [lite])
 
-    window.addEventListener('wheel', onUserScroll, { passive: true })
-    window.addEventListener('touchmove', onUserScroll, { passive: true })
-    window.addEventListener('keydown', onKey)
-    return () => {
-      document.documentElement.removeAttribute('data-nav-gliding')
-      window.dispatchEvent(new CustomEvent('nav-glide-end'))
-      window.removeEventListener('wheel', onUserScroll)
-      window.removeEventListener('touchmove', onUserScroll)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [applyVeil, unlockSpy])
-
-  // Navigation click / event: glides smoothly while blurring page underneath with fixed veil
-  const glideToSection = useCallback((id: string) => {
-    const el = document.getElementById(id)
-    if (!el) return
-
-    const shown = id === 'top' ? '' : id
-    pinnedRef.current = shown // the clicked section stays highlighted until the person scrolls
-    setActive(shown)
-
-    // Stop any existing transition
-    if (glideRef.current) {
-      gsap.ticker.remove(glideRef.current)
-      glideRef.current = null
-    }
-
-    // Reduced motion: immediate jump with no blur
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      if (lenis) {
-        lenis.scrollTo(el, { immediate: true })
-      } else {
-        el.scrollIntoView()
-      }
-      return
-    }
-
-    const currentY = window.scrollY
-    const targetY = currentY + el.getBoundingClientRect().top
-    const distance = Math.abs(targetY - currentY)
-    if (distance < 2) return // already there: no blur flash for nothing
-
-    // Set gliding state to freeze cursor interactivity until destination is reached and blur is removed
-    document.documentElement.setAttribute('data-nav-gliding', 'true')
-    window.dispatchEvent(new CustomEvent('nav-glide-start', { detail: { id } }))
-
-    const vh = window.innerHeight || 800
-    const screenHops = distance / vh
-
-    // Far jumps get a longer scroll and a stronger blur. Short hops get less.
-    const duration = clamp(0.7 + screenHops * 0.20, MIN_DURATION, MAX_DURATION)
-    const maxBlur = clamp(6 + screenHops * 3.5, 6, 18)
-
-    lockSpy((duration + 0.25) * 1000)
-
-    const startTime = gsap.ticker.time
-    const startY = currentY
-    const scrollTo = (y: number) => {
-      if (lenis) lenis.scrollTo(y, { immediate: true })
-      else window.scrollTo(0, y)
-    }
-
-    // Runs on the GSAP ticker: the same clock that drives Lenis and ScrollTrigger, so scroll, triggers and blur stay in step
-    const step = () => {
-      const elapsed = gsap.ticker.time - startTime
-      const progress = clamp(elapsed / duration, 0, 1)
-      scrollTo(startY + (targetY - startY) * easeInOutCubic(progress))
-
-      // The blur fades in quickly (~0.35s) and fades out when the scroll lands.
-      const fadeIn = clamp(elapsed / 0.35, 0, 1)
-      const fadeOut = clamp((duration - elapsed) / 0.35, 0, 1)
-      applyVeil(easeInOutCubic(Math.min(fadeIn, fadeOut)), maxBlur)
-
-      if (progress >= 1) {
-        gsap.ticker.remove(step)
-        glideRef.current = null
-        applyVeil(0, 0)
-        // Land exactly: the layout may have shifted a little while gliding (images, fonts, triggers)
-        scrollTo(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
-        document.documentElement.removeAttribute('data-nav-gliding')
-        window.dispatchEvent(new CustomEvent('nav-glide-end', { detail: { id } }))
-        window.setTimeout(unlockSpy, 50)
-      }
-    }
-
-    glideRef.current = step
-    gsap.ticker.add(step)
-  }, [lenis, lockSpy, unlockSpy, applyVeil])
-
-  useEffect(() => {
-    const onNavGlide = (e: Event) => {
-      const detail = (e as CustomEvent<{ id: string }>).detail
-      if (detail?.id) {
-        glideToSection(detail.id)
-      }
-    }
-    window.addEventListener('nav-glide', onNavGlide)
-    return () => {
-      window.removeEventListener('nav-glide', onNavGlide)
-    }
-  }, [glideToSection])
-
-  const handleBackToTop = (e: React.MouseEvent) => {
-    e.preventDefault()
-    glideToSection('top')
-  }
-
-  const go = (e: React.MouseEvent, id: string) => {
-    e.preventDefault()
-    glideToSection(id)
-  }
-
-  const handleButtonEnter = (id: string) => {
-    isHoveringRef.current = true
-    if (hoveredButtonRef.current === id) return
-    hoveredButtonRef.current = id
-    const targetX = getSectionTargetPct(id)
-    animateGradientTransition(targetX)
-  }
-
-  // Rainbow rotation speed: eased through the animations' playbackRate, so there is never a jump
-  const setSpin = (target: number) => {
-    gsap.to(spinRate.current, {
-      v: target,
-      duration: 0.8,
-      ease: 'power2.out',
-      overwrite: true,
-      onUpdate: () => {
-        nav.current?.querySelectorAll('.gemini-conic-stream').forEach((n) => {
-          n.getAnimations().forEach((a) => a.updatePlaybackRate?.(spinRate.current.v))
-        })
-      },
-    })
-  }
-
-  const measureCenters = () => {
-    centersRef.current = links.flatMap((l) => {
-      const el = linkRefs.current[l.id]
-      if (!el) return []
-      const r = el.getBoundingClientRect()
-      return [{ id: l.id, x: r.left + r.width / 2 }]
-    })
-    return centersRef.current
-  }
-
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const navEl = nav.current
-    if (!navEl) return
-    isHoveringRef.current = true
-
-    // Find the button closest to mouse X to smoothly transition between buttons
-    const mouseX = e.clientX
-    let closestId = ''
-    let closestDist = Infinity
-
-    for (const c of centersRef.current ?? measureCenters()) {
-      const dist = Math.abs(mouseX - c.x)
-      if (dist < closestDist) {
-        closestDist = dist
-        closestId = c.id
-      }
-    }
-
-    if (closestId && closestId !== hoveredButtonRef.current) {
-      hoveredButtonRef.current = closestId
-      const targetX = getSectionTargetPct(closestId)
-      animateGradientTransition(targetX)
-    }
-  }
-
-  const handleMouseEnter = (e: React.MouseEvent<HTMLDivElement>) => {
-    isHoveringRef.current = true
-    measureCenters()
-    setSpin(14 / 4.5) // same hover speed-up as before, but eased
-    handleMouseMove(e)
-  }
-
-  const handleMouseLeave = () => {
-    isHoveringRef.current = false
-    hoveredButtonRef.current = null
-    setSpin(1)
-    // Smoothly glide back to the current active section button or transition to reduced-intensity idle
-    if (activeRef.current && activeRef.current !== 'top') {
-      const targetX = getSectionTargetPct(activeRef.current)
-      animateGradientTransition(targetX)
-    } else {
-      transitionToIdle(1.0)
-    }
-  }
-
-  return (
+  // Rendered straight into <body>: no parent with a transform / filter can ever move or hide the cursor
+  return createPortal(
     <>
-      <style>{NAV_FIX_CSS}</style>
-
-      {/* Fixed backdrop veil layer that blurs the entire screen underneath while gliding */}
-      <div
-        ref={veil}
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-40 will-change-[backdrop-filter,background-color] transition-none"
-        style={{
-          backdropFilter: 'none',
-          WebkitBackdropFilter: 'none',
-          backgroundColor: 'transparent',
-          opacity: 0,
-        }}
-      />
-
-      {/* MOBILE Back-to-top button (viewport < 768px): fixed at bottom center, sibling of header */}
-      {isMobile && (
-        <div
-          aria-hidden={!mobileShowTop}
-          className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center transition-opacity duration-300 ${isHidden ? 'opacity-0' : 'opacity-100'}`}
-          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }}
-        >
-          <button
-            ref={mobileBtn}
-            type="button"
-            onClick={() => glideToSection('top')}
-            aria-label="Back to top"
-            title="Back to top"
-            tabIndex={mobileShowTop ? 0 : -1}
-            className={`relative grid size-12 place-items-center rounded-full border border-white/25 bg-white/10 text-white backdrop-blur-xl shadow-[0_8px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgb(255_255_255/0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${mobileShowTop ? 'pointer-events-auto' : 'pointer-events-none'}`}
-          >
-            {/* ripple ring that pulses once when the button lands */}
-            <span
-              ref={mobileRipple}
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-full border border-white/40 opacity-0"
-            />
-            <svg
-              viewBox="0 0 24 24"
-              width="20"
-              height="20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 19V5" />
-              <path d="M5 12l7-7 7 7" />
-            </svg>
-          </button>
-        </div>
-      )}
-
-      <header
-        className={`fixed inset-x-0 top-4 z-50 px-4 md:px-8 lg:px-12 pt-[env(safe-area-inset-top)] pointer-events-none transition-[opacity,translate] duration-300 ${
-          isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
-        }`}
-      >
-        <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center md:grid-cols-[1fr_auto_1fr]">
-          {/* LEFT: theme */}
-          <div className="hidden md:flex justify-start">
-            <ThemeToggle className="hdr-btn" />
-          </div>
-
-          {/* CENTRE: the nav pill */}
-          <div className="justify-self-center">
-            <div ref={entrance} className="relative">
-              {/* DESKTOP: Back to Home button */}
-              {!isMobile && (
-                <div
-                  ref={btnWrapperRef}
-                  className="absolute left-0 top-1/2 -translate-y-1/2 pointer-events-none z-20"
-                >
-                  <button
-                    ref={buttonRef}
-                    type="button"
-                    data-magnetic
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    aria-label="Back to top"
-                    title="Back to top"
-                    onClick={handleBackToTop}
-                    className="group/top-btn top-btn pointer-events-auto relative flex items-center justify-center rounded-full bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 w-[36px] h-[36px] sm:w-[44px] sm:h-[44px]"
-                  >
-                    <span aria-hidden="true" className="top-btn-ring" />
-                    <span aria-hidden="true" className="top-btn-halo" />
-                    <svg
-                      ref={arrowIconRef}
-                      className="w-[18px] h-[18px] text-white"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path className="top-arrow-path" d="M12 19V5M5 12l7-7 7 7" />
-                    </svg>
-                  </button>
-                </div>
-              )}
-
-              {/* Gemini Rainbow Glow & Reactive Gradient Border container */}
-              <div
-                ref={nav}
-                style={
-                  {
-                    '--gradient-focus-x': '50%',
-                    '--gradient-radius': '240px',
-                    '--focus-opacity': '0',
-                    '--base-opacity': '0.3',
-                    '--aura-opacity': '0.22',
-                    '--transit-surge': '1',
-                  } as React.CSSProperties
-                }
-                className="relative group/nav pointer-events-auto select-none"
-                onMouseMove={handleMouseMove}
-                onMouseEnter={handleMouseEnter}
-                onMouseLeave={handleMouseLeave}
-              >
-                {/* Layer 1: Atmospheric living aura wrapping around the nav with Gemini signature multi-color rainbow gradient */}
-                <div aria-hidden="true" className="gemini-aura-ambient">
-                  <div className="gemini-conic-stream" />
-                </div>
-
-                {/* Layer 2: Shimmer neon halo around the perimeter border */}
-                <div aria-hidden="true" className="gemini-aura-shimmer">
-                  <div className="gemini-conic-stream" />
-                </div>
-
-                <div ref={shapeRef} aria-hidden="true" className="nav-shape" style={{ ['--nav-reach' as string]: `${NAV_REACH}px` }}>
-                  <div className="nav-shape-layer nav-shape-drop"><div className="nav-shape-fill" data-clip="outer" /></div>
-                  <div className="nav-shape-layer nav-shape-halo"><div className="nav-shape-fill" data-clip="ring" /></div>
-                  <div className="nav-shape-layer nav-shape-surface" data-clip="inner" />
-                  <div className="nav-shape-layer nav-shape-ring" data-clip="ring">
-                    <div className="gemini-conic-stream gemini-conic-base" />
-                    <div className="nav-shape-navarea">
-                      <div className="gemini-conic-focus"><div className="gemini-conic-stream" /></div>
-                      <div className="gemini-hover-spotlight" />
-                    </div>
-                  </div>
-                </div>
-
-                <div ref={bodyRef} className="relative p-[1.5px]">
-                  <nav
-                    aria-label="Primary"
-                    className="relative flex items-center gap-1 p-1.5 text-sm rounded-full overflow-hidden border border-transparent"
-                  >
-                    {/* Dynamic active/hover glow inside the glass beneath active section button */}
-                    <div aria-hidden="true" className="gemini-active-glow" />
-
-                    <ul ref={ulRef} className="relative flex items-center gap-0.5 sm:gap-1">
-                      {/* Shared sliding and blurring glass pill indicator */}
-                      <span
-                        ref={pill}
-                        aria-hidden="true"
-                        className="absolute top-0 left-0 rounded-full bg-white/15 border border-white/20 shadow-[inset_0_1px_0_rgb(255_255_255/0.3)] pointer-events-none opacity-0 will-change-transform"
-                      />
-
-                      {links.map((l) => (
-                        <li key={l.id}>
-                          <a
-                            ref={(el) => {
-                              linkRefs.current[l.id] = el
-                            }}
-                            href={`#${l.id}`}
-                            onClick={(e) => go(e, l.id)}
-                            onMouseEnter={() => handleButtonEnter(l.id)}
-                            aria-current={active === l.id ? 'true' : undefined}
-                            className={`relative z-10 block rounded-full px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-medium transition-colors duration-200 ${
-                              active === l.id
-                                ? 'text-white'
-                                : 'text-mist hover:text-white'
-                            }`}
-                          >
-                            {l.label}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </nav>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* RIGHT: get in touch */}
-                    {/* RIGHT: share (desktop: copies the link · phone/tablet: opens the share menu) */}
-          <div className="hidden md:flex justify-end">
-            <ShareButton className="hdr-btn pointer-events-auto" />
-          </div>
-        </div>
-      </header>
-    </>
+      <style>{CURSOR_CSS}</style>
+      <div ref={ring} className="pc-ring" aria-hidden="true" style={lite ? { ...RING_STYLE, display: 'none' } : RING_STYLE} />
+      <div ref={dot} className="pc-dot" aria-hidden="true" style={lite ? { ...DOT_STYLE, display: 'none' } : DOT_STYLE} />
+    </>,
+    document.body,
   )
 }

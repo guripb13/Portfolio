@@ -150,7 +150,10 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const kickRafRef = useRef<number | null>(null)
   const flightRef = useRef<Flight | null>(null)
   const hiddenSourceRef = useRef<HTMLElement | null>(null)
-  const contentPanelIdxRef = useRef<number | null>(null)
+  const currentRef = useRef(0)             // the certificate on screen RIGHT NOW (state lags a render behind)
+  const slideTlRef = useRef<gsap.core.Timeline | null>(null)
+  const slidingRef = useRef(false)         // a left / right slide is running
+  const queuedRef = useRef<number | null>(null) // a panel requested while a slide was running
   const openingFlipPendingRef = useRef(false)
   const closingRef = useRef(false)
   const [activeIdx, setActiveIdx] = useState(0)
@@ -218,7 +221,29 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     closeTlRef.current = null
     flightRef.current?.destroy()
     flightRef.current = null
+    slideTlRef.current?.kill()
+    slideTlRef.current = null
+    slidingRef.current = false
+    queuedRef.current = null
     rootRef.current?.removeAttribute('data-flying')
+  }
+
+  /* ───────── helpers for the left / right slide between certificates ───────── */
+
+  /** Puts every panel in its resting state: only `idx` is shown, nothing is offset. */
+  const settlePanels = (idx: number) => {
+    panelRefs.current.forEach((el, i) => {
+      if (!el) return
+      gsap.set(el, { clearProps: 'transform,opacity' })
+      // 'inherit' (not 'visible'): the active panel can never show through a closed (hidden) viewer
+      el.style.visibility = i === idx ? 'inherit' : 'hidden'
+    })
+  }
+  const resetPanelScroll = (el: HTMLElement | null | undefined) => {
+    if (!el) return
+    el.scrollTop = 0
+    const textScroll = el.querySelector('.viewer-text-scroll')
+    if (textScroll) textScroll.scrollTop = 0
   }
 
   const beginClose = () => {
@@ -234,7 +259,13 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     openTlRef.current = null
     openingFlipPendingRef.current = false
 
-    const idx = activeIdx
+    // A slide that is still running is stopped where it is: the certificate being slid in is the one we close from
+    slideTlRef.current?.kill()
+    slideTlRef.current = null
+    slidingRef.current = false
+    queuedRef.current = null
+    const idx = currentRef.current
+    settlePanels(idx)
     const onCertificate = idx < projects.length
     const panel = panelRefs.current[idx]
     const card = onCertificate ? panel?.querySelector<HTMLElement>('.certificate-detail-flip-target') ?? null : null
@@ -387,20 +418,52 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
   const closeExpanded = !compact || hoverClose
   const credExpanded = !compact || hoverCred || !!zoom
 
+  /** Slides from the current certificate to `next`: the old one leaves, the new one arrives from the same side. */
+  const startSlide = (next: number) => {
+    const cur = currentRef.current
+    const dir = next > cur ? 1 : -1
+    const from = panelRefs.current[cur]
+    const to = panelRefs.current[next]
+    currentRef.current = next
+    setActiveIdx(next)
+    onActiveIndexChange(next)
+    resetPanelScroll(to)
+    if (!from || !to || prefersReducedMotion()) {
+      settlePanels(next)
+      return
+    }
+
+    slidingRef.current = true
+    to.style.visibility = 'inherit'
+    gsap.set(to, { xPercent: 100 * dir, x: 0, opacity: 1 })
+    const tl = gsap.timeline({
+      onComplete: () => {
+        slideTlRef.current = null
+        slidingRef.current = false
+        settlePanels(next)
+        // clicks made during the slide are not lost: go to the last requested certificate
+        const queued = queuedRef.current
+        queuedRef.current = null
+        if (queued !== null && queued !== next) showPanel(queued)
+      },
+    })
+    slideTlRef.current = tl
+    tl.to(from, { xPercent: -100 * dir, duration: 0.55, ease: 'power3.inOut' }, 0)
+    tl.to(to, { xPercent: 0, duration: 0.55, ease: 'power3.inOut' }, 0)
+  }
+
   const showPanel = (idx: number) => {
     if (openingFlipPendingRef.current || closingRef.current) return
-    const nextIdx = Math.max(0, Math.min(totalPanels - 1, idx))
-    setActiveIdx(nextIdx)
-    onActiveIndexChange(nextIdx)
+    const next = Math.max(0, Math.min(totalPanels - 1, idx))
+    if (slidingRef.current) {
+      queuedRef.current = next
+      return
+    }
+    if (next !== currentRef.current) startSlide(next)
   }
 
-  const goNext = () => {
-    if (activeIdx < totalPanels - 1) showPanel(activeIdx + 1)
-  }
-
-  const goPrev = () => {
-    if (activeIdx > 0) showPanel(activeIdx - 1)
-  }
+  const goNext = () => showPanel(currentRef.current + 1)
+  const goPrev = () => showPanel(currentRef.current - 1)
 
   /*
    * OPEN. Runs before the first paint after the viewer is switched on:
@@ -416,14 +479,9 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     closingRef.current = false
     setActiveIdx(idx)
     onActiveIndexChange(idx)
-    panelRefs.current.forEach((el) => {
-      if (el) {
-        el.scrollTop = 0
-        const textScroll = el.querySelector('.viewer-text-scroll')
-        if (textScroll) textScroll.scrollTop = 0
-      }
-    })
-    contentPanelIdxRef.current = idx
+    currentRef.current = idx
+    panelRefs.current.forEach(resetPanelScroll)
+    settlePanels(idx)
     openingFlipPendingRef.current = true
 
     const panel = panelRefs.current[idx]
@@ -501,36 +559,6 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialIndex])
-
-  // Next / Previous: the new panel fades in (picture + text)
-  useLayoutEffect(() => {
-    if (!isOpen) {
-      contentPanelIdxRef.current = null
-      return
-    }
-    if (openingFlipPendingRef.current || closingRef.current || activeIdx === contentPanelIdxRef.current) return
-
-    contentPanelIdxRef.current = activeIdx
-    const panel = panelRefs.current[activeIdx]
-    const targets = panel
-      ? Array.from(panel.querySelectorAll<HTMLElement>('.project-detail-content > *, .certificate-detail-flip-target'))
-      : []
-    if (!targets.length) return
-
-    const timeline = gsap.timeline().fromTo(
-      targets,
-      { opacity: 0, scale: 0.96 },
-      {
-        opacity: 1,
-        scale: 1,
-        duration: 0.4,
-        stagger: 0.04,
-        ease: 'power2.out',
-        clearProps: 'opacity,transform',
-      },
-    )
-    return () => { timeline.kill() }
-  }, [activeIdx, isOpen])
 
   // Viewer fully closed: reset everything the closing animation left behind
   useEffect(() => {
@@ -617,13 +645,13 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
 
       const dir = acc > 0 ? 1 : -1
       acc = 0
-      const next = activeRef.current + dir
+      const next = currentRef.current + dir
       if (openingFlipPendingRef.current) return
       if (next < 0 || next > totalPanels - 1) return
 
       locked = true
       showPanel(next)
-      lockTimer = window.setTimeout(() => { locked = false }, 700)
+      lockTimer = window.setTimeout(() => { locked = false }, 650)
     }
 
     container.addEventListener('wheel', handleWheel, { passive: false })
@@ -657,6 +685,134 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     return () => container.removeEventListener('scroll', onAnyScroll, true)
   }, [isOpen])
 
+  // Touch swipe (phones / tablets): the certificates follow the finger left / right; let go and the nearest one settles.
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container || !isOpen) return
+
+    const s = { id: -1, x0: 0, y0: 0, axis: '' as '' | 'x' | 'y', dx: 0, nb: -1, width: 1, samples: [] as { x: number; t: number }[] }
+    let lastSwipe = 0
+
+    const setNeighbour = (nb: number, dir: number) => {
+      if (nb === s.nb) return
+      if (s.nb >= 0) {
+        const old = panelRefs.current[s.nb]
+        if (old) { gsap.set(old, { clearProps: 'transform' }); old.style.visibility = 'hidden' }
+      }
+      s.nb = nb
+      const el = nb >= 0 ? panelRefs.current[nb] : null
+      if (el) {
+        resetPanelScroll(el)
+        el.style.visibility = 'inherit'
+        gsap.set(el, { x: dir * s.width, xPercent: 0 })
+      }
+    }
+
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') return
+      if (openingFlipPendingRef.current || closingRef.current || slidingRef.current || zoomRef.current) return
+      s.id = e.pointerId
+      s.x0 = e.clientX
+      s.y0 = e.clientY
+      s.axis = ''
+      s.dx = 0
+      s.nb = -1
+      s.width = container.clientWidth || window.innerWidth
+      s.samples = [{ x: e.clientX, t: performance.now() }]
+    }
+
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== s.id) return
+      const dx = e.clientX - s.x0
+      const dy = e.clientY - s.y0
+      if (!s.axis) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return
+        s.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y'
+        if (s.axis === 'x') container.setPointerCapture?.(e.pointerId)
+      }
+      if (s.axis !== 'x') return
+
+      s.dx = dx
+      s.samples.push({ x: e.clientX, t: performance.now() })
+      if (s.samples.length > 8) s.samples.shift()
+
+      const cur = currentRef.current
+      const dir = dx < 0 ? 1 : -1 // swiping left shows the next certificate
+      const nb = cur + dir
+      const hasNeighbour = nb >= 0 && nb <= totalPanels - 1
+      setNeighbour(hasNeighbour ? nb : -1, dir)
+      const curEl = panelRefs.current[cur]
+      if (curEl) gsap.set(curEl, { x: hasNeighbour ? dx : dx * 0.28, xPercent: 0 }) // little resistance at both ends
+      if (hasNeighbour) {
+        const nbEl = panelRefs.current[nb]
+        if (nbEl) gsap.set(nbEl, { x: dir * s.width + dx, xPercent: 0 })
+      }
+    }
+
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== s.id) return
+      s.id = -1
+      if (s.axis !== 'x') return
+      container.releasePointerCapture?.(e.pointerId)
+      lastSwipe = performance.now()
+
+      const cur = currentRef.current
+      const dir = s.dx < 0 ? 1 : -1
+      const nb = s.nb
+      const now = performance.now()
+      const recent = s.samples.filter((q) => now - q.t < 120)
+      let v = 0 // px per ms, positive = moving right
+      if (recent.length > 1) v = (recent[recent.length - 1].x - recent[0].x) / Math.max(recent[recent.length - 1].t - recent[0].t, 1)
+      const flick = Math.abs(v) > 0.45 && Math.sign(v) === -dir
+      const commit = nb >= 0 && (Math.abs(s.dx) > s.width * 0.22 || flick)
+
+      const curEl = panelRefs.current[cur]
+      const nbEl = nb >= 0 ? panelRefs.current[nb] : null
+      slidingRef.current = true
+      const target = commit ? nb : cur
+      if (commit) {
+        currentRef.current = nb
+        setActiveIdx(nb)
+        onActiveIndexChange(nb)
+      }
+      const tl = gsap.timeline({
+        onComplete: () => {
+          slideTlRef.current = null
+          slidingRef.current = false
+          settlePanels(target)
+        },
+      })
+      slideTlRef.current = tl
+      const dur = commit ? 0.36 : 0.32
+      const ease = 'power3.out'
+      if (curEl) tl.to(curEl, { x: commit ? -dir * s.width : 0, duration: dur, ease }, 0)
+      if (nbEl) tl.to(nbEl, { x: commit ? 0 : dir * s.width, duration: dur, ease }, 0)
+      if (!curEl && !nbEl) tl.to({}, { duration: 0.01 })
+    }
+
+    // the finger-up of a swipe must not also "click" whatever is under it
+    const onClickCapture = (e: Event) => {
+      if (performance.now() - lastSwipe < 350) {
+        e.stopPropagation()
+        e.preventDefault()
+      }
+    }
+
+    container.addEventListener('pointerdown', onDown, { passive: true })
+    container.addEventListener('pointermove', onMove, { passive: true })
+    container.addEventListener('pointerup', onUp, { passive: true })
+    container.addEventListener('pointercancel', onUp, { passive: true })
+    container.addEventListener('click', onClickCapture, true)
+    return () => {
+      container.removeEventListener('pointerdown', onDown)
+      container.removeEventListener('pointermove', onMove)
+      container.removeEventListener('pointerup', onUp)
+      container.removeEventListener('pointercancel', onUp)
+      container.removeEventListener('click', onClickCapture, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, totalPanels])
+
   // Keyboard navigation
   useEffect(() => {
     if (!isOpen) return
@@ -669,16 +825,16 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         closeRequestRef.current()
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
-        if (!openingFlipPendingRef.current && activeIdx < totalPanels - 1) showPanel(activeIdx + 1)
+        showPanel(currentRef.current + 1)
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault()
-        if (!openingFlipPendingRef.current && activeIdx > 0) showPanel(activeIdx - 1)
+        showPanel(currentRef.current - 1)
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, activeIdx, totalPanels, zoom])
+  }, [isOpen, totalPanels, zoom])
 
   return (
     <div
@@ -790,17 +946,17 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         </a>
       </div>
 
-      {/* Stacked detail panels; navigation switches visibility without horizontal movement. */}
+      {/* Stacked detail panels. Next / Prev, the wheel, the arrow keys and a swipe slide them left / right. */}
       <div
         ref={containerRef}
         className="relative z-10 min-h-0 w-full flex-1 overflow-hidden"
+        style={{ touchAction: 'pan-y' }}
       >
         {projects.map((p, i) => (
           <section
             key={p.title}
             ref={(el) => { panelRefs.current[i] = el }}
             className="pv-panel absolute inset-0 flex h-full w-full min-w-0 overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 pt-5 pb-10 sm:px-8 md:px-12 md:pt-24 md:pb-24 lg:overflow-y-hidden lg:px-20 lg:py-0"
-            style={{ visibility: activeIdx === i ? 'visible' : 'hidden' }}
             aria-hidden={activeIdx !== i}
             aria-label={`${p.title} details`}
           >
@@ -902,7 +1058,6 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
         <section
           ref={(el) => { panelRefs.current[projects.length] = el }}
           className="pv-close absolute inset-0 flex h-full w-full min-w-0 items-center justify-center overflow-x-hidden overflow-y-auto px-4 pt-5 pb-10 sm:px-8 md:overflow-y-hidden md:px-12 md:pt-20 md:pb-24"
-          style={{ visibility: activeIdx === projects.length ? 'visible' : 'hidden' }}
           aria-hidden={activeIdx !== projects.length}
           aria-label="Contact and conclusion"
         >

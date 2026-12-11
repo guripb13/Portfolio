@@ -19,6 +19,8 @@ const FAR_STEP = 0.55     // every card further out
 const DRAG_START = 6      // px of mouse movement before a press turns into a drag
 const EDGE_RESIST = 0.35  // dragging past the first / last card only moves this fraction
 const FLING_MS = 260      // how far a fast flick keeps travelling (in ms of its speed)
+const MAX_FLING = 3       // one flick can carry at most this many certificates
+const SPRING = 13         // how snappy the cards settle (higher = faster, always smooth: it is a critically damped spring)
 
 const ArrowIcon = ({ dir }: { dir: 'l' | 'r' }) => (
   <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -41,19 +43,22 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const MAX = total - 1
   const reduced = useReducedMotion()
 
-  const [pos, setPos] = useState(0)            // which card is in the centre; fractional while dragging (1.5 = halfway between card 1 and 2)
+  // React only needs to know WHICH card is in the centre. Every frame of the movement is written straight to the cards
+  // (one spring, below), so fast flicks and grabbing a moving carousel never cause re-renders or jumps.
+  const [active, setActive] = useState(0)
   const [dragging, setDragging] = useState(false)
-  const [syncing, setSyncing] = useState(false)
 
-  const posRef = useRef(0)
-  posRef.current = pos
   const stageRef = useRef<HTMLDivElement>(null)
+  const cardEls = useRef<(HTMLDivElement | null)[]>([])
+  const activeRef = useRef(0)
   const suppress = useRef(false)               // swallow the click that follows a drag
   const firstRun = useRef(true)
+  // pos: where the cards visually are (fractional while moving, 1.5 = halfway between card 1 and 2)
+  // target: where they are heading, vel: speed in cards per second, dragPos: where the finger wants them
+  const m = useRef({ pos: 0, vel: 0, target: 0, dragPos: 0, dragging: false, running: false })
   const drag = useRef({ down: false, moved: false, startX: 0, startPos: 0, pitch: 1, samples: [] as { x: number; t: number }[] })
 
   const clamp = (v: number) => Math.max(0, Math.min(MAX, v))
-  const active = Math.round(clamp(pos))        // the card that is (nearly) in the centre
   const onLast = active === LAST
 
   const openProject = (index: number, certificateIndex?: number) => {
@@ -65,21 +70,104 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
     onOpenProject?.(index, flipState)
   }
 
-  const go = (i: number) => setPos(clamp(Math.round(i)))
+  /** Where one card sits, from its (fractional) distance to the centre. */
+  const placeCard = (el: HTMLElement, offset: number) => {
+    const abs = Math.abs(offset)
+    const sign = Math.sign(offset)
+    const dist = abs <= 1 ? abs * SIDE_STEP : SIDE_STEP + (abs - 1) * FAR_STEP
+    const scale = abs <= 1 ? 1 - abs * (1 - SIDE_SCALE) : Math.max(SIDE_SCALE - (abs - 1) * 0.14, 0.5)
+    // Neighbours get see-through (not darker): they look like they sit behind the centre card
+    const opacity = abs <= 1 ? 1 - abs * (1 - SIDE_OPACITY) : Math.max(0, SIDE_OPACITY * (1 - (abs - 1) / 0.8))
+    el.style.transform = `translate(-50%, -50%) translateX(calc(var(--w) * ${sign * dist})) scale(${scale})`
+    el.style.opacity = String(opacity)
+    el.style.zIndex = String(Math.round(50 - abs * 10))
+    el.style.pointerEvents = abs < 1.5 ? 'auto' : 'none'
+  }
+  const layout = (pos: number) => {
+    cardEls.current.forEach((el, i) => { if (el) placeCard(el, i - pos) })
+    const a = Math.round(clamp(pos))
+    if (a !== activeRef.current) {
+      activeRef.current = a
+      setActive(a)
+    }
+  }
+
+  /** One animation loop for everything: follows the finger while dragging, then a critically damped spring settles on the target. */
+  const tick = (_t: number, dtMs: number) => {
+    const s = m.current
+    const dt = Math.min(dtMs / 1000, 0.05)
+    if (s.dragging) {
+      const before = s.pos
+      s.pos += (s.dragPos - s.pos) * (1 - Math.exp(-dt * 40)) // almost direct, only takes the roughness out
+      s.vel = dt > 0 ? (s.pos - before) / dt : 0
+    } else {
+      const w = SPRING
+      const x = s.pos - s.target
+      const e = Math.exp(-w * dt)
+      const k = s.vel + w * x
+      s.pos = s.target + (x + k * dt) * e
+      s.vel = (s.vel - k * w * dt) * e
+      if (Math.abs(s.pos - s.target) < 0.0005 && Math.abs(s.vel) < 0.005) {
+        s.pos = s.target
+        s.vel = 0
+        stop()
+      }
+    }
+    layout(s.pos)
+  }
+  // The ticker gets ONE permanent function that always calls the latest tick, so start / stop can never leave a stale copy behind
+  const tickRef = useRef(tick)
+  tickRef.current = tick
+  const stableTick = useRef((t: number, dt: number) => tickRef.current(t, dt)).current
+  const start = () => {
+    if (m.current.running) return
+    m.current.running = true
+    gsap.ticker.add(stableTick)
+  }
+  const stop = () => {
+    if (!m.current.running) return
+    m.current.running = false
+    gsap.ticker.remove(stableTick)
+  }
+
+  /** Moves to card `i` from wherever the cards are right now (also when they are still moving). */
+  const go = (i: number) => {
+    const s = m.current
+    s.target = clamp(Math.round(i))
+    s.dragging = false
+    if (reduced) {
+      s.pos = s.target
+      s.vel = 0
+      layout(s.pos)
+      return
+    }
+    start()
+  }
+  /** One card further, counted from where the carousel is heading: quick repeated clicks move several cards. */
+  const step = (d: number) => go(Math.round(m.current.target) + d)
+
+  useEffect(() => () => stop(), []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // First placement of the cards (before the first paint)
+  useLayoutEffect(() => { layout(m.current.pos) }, [total]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (syncActiveIndex === null || syncActiveIndex === undefined) return
-    // The grid is behind the viewer; jump directly so Close never captures a mid-transition position.
-    setSyncing(true)
-    go(syncActiveIndex)
-    const frame = requestAnimationFrame(() => setSyncing(false))
-    return () => cancelAnimationFrame(frame)
-  }, [syncActiveIndex])
+    // The grid is behind the viewer; jump directly so Close never captures a mid-movement position.
+    const s = m.current
+    stop()
+    s.dragging = false
+    s.target = s.pos = clamp(Math.round(syncActiveIndex))
+    s.vel = 0
+    layout(s.pos)
+  }, [syncActiveIndex]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Tell the page backdrop which certificate is in the centre
+  // Tell the page backdrop which certificate is in the centre. Waits until the carousel has stopped changing,
+  // so a fast scroll past many certificates does not restart the backdrop picture for every card.
   useEffect(() => {
     if (firstRun.current) { firstRun.current = false; return }
-    setHoveredProject(active < LAST ? active : null)
+    const id = window.setTimeout(() => setHoveredProject(active < LAST ? active : null), 160)
+    return () => window.clearTimeout(id)
   }, [active, LAST])
 
   // Warm the cache so cards never flash while sliding
@@ -88,8 +176,8 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   }, [projects])
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowRight') { e.preventDefault(); go(active + 1) }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(active - 1) }
+    if (e.key === 'ArrowRight') { e.preventDefault(); step(1) }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1) }
     else if (e.key === 'Home') { e.preventDefault(); go(0) }
     else if (e.key === 'End') { e.preventDefault(); go(MAX) }
     else if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
@@ -109,7 +197,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
     d.down = true
     d.moved = false
     d.startX = e.clientX
-    d.startPos = posRef.current
+    d.startPos = m.current.pos
     d.pitch = Math.max((card?.offsetWidth ?? 500) * SIDE_STEP, 1) // pixels of dragging that equal one certificate
     d.samples = [{ x: e.clientX, t: performance.now() }]
     suppress.current = false
@@ -118,18 +206,23 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current
     if (!d.down) return
+    const s = m.current
     if (!d.moved) {
       if (Math.abs(e.clientX - d.startX) < DRAG_START) return
       d.moved = true
-      d.startX = e.clientX // start from here so the cards do not jump
-      d.startPos = posRef.current
+      // Grab the carousel exactly where it visually is (even in the middle of a movement): nothing jumps
+      d.startX = e.clientX
+      d.startPos = s.pos
+      s.dragging = true
+      s.dragPos = s.pos
+      s.vel = 0
       setDragging(true)
       stageRef.current?.setPointerCapture?.(e.pointerId)
+      start()
     }
-    const now = performance.now()
-    d.samples.push({ x: e.clientX, t: now })
+    d.samples.push({ x: e.clientX, t: performance.now() })
     if (d.samples.length > 8) d.samples.shift()
-    setPos(rubber(d.startPos - (e.clientX - d.startX) / d.pitch))
+    s.dragPos = rubber(d.startPos - (e.clientX - d.startX) / d.pitch)
   }
 
   const finishDrag = (e: React.PointerEvent, cancelled: boolean) => {
@@ -142,34 +235,22 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
 
     // Speed of the last ~100 ms decides how far a flick carries on
     const now = performance.now()
-    const recent = d.samples.filter((s) => now - s.t < 100)
+    const recent = d.samples.filter((q) => now - q.t < 100)
     let v = 0
     if (!cancelled && recent.length > 1) {
       const first = recent[0]
       const last = recent[recent.length - 1]
       v = (last.x - first.x) / Math.max(last.t - first.t, 1) // px per ms
     }
-    const projected = posRef.current - (v * FLING_MS) / d.pitch
+    const s = m.current
+    const from = Math.round(clamp(s.pos))
+    const projected = s.pos - (v * FLING_MS) / d.pitch
+    const target = clamp(Math.max(from - MAX_FLING, Math.min(from + MAX_FLING, Math.round(projected))))
     setDragging(false)
-    setPos(clamp(Math.round(projected)))
-  }
-
-  /** Where one card sits, from its (fractional) distance to the centre. */
-  const cardStyle = (offset: number): React.CSSProperties => {
-    const abs = Math.abs(offset)
-    const sign = Math.sign(offset)
-    const dist = abs <= 1 ? abs * SIDE_STEP : SIDE_STEP + (abs - 1) * FAR_STEP
-    const scale = abs <= 1 ? 1 - abs * (1 - SIDE_SCALE) : Math.max(SIDE_SCALE - (abs - 1) * 0.14, 0.5)
-    // Neighbours get see-through (not darker): they look like they sit behind the centre card
-    const opacity = abs <= 1 ? 1 - abs * (1 - SIDE_OPACITY) : Math.max(0, SIDE_OPACITY * (1 - (abs - 1) / 0.8))
-    return {
-      transform: `translate(-50%, -50%) translateX(calc(var(--w) * ${sign * dist})) scale(${scale})`,
-      opacity,
-      zIndex: Math.round(50 - abs * 10),
-      pointerEvents: abs < 1.5 ? 'auto' : 'none',
-      transition: dragging || syncing || reduced ? 'none' : 'transform 700ms var(--ease-out-expo), opacity 450ms ease, box-shadow 550ms ease, border-color 550ms ease',
-      willChange: 'transform',
-    }
+    s.dragging = false
+    s.target = target
+    s.vel = Math.max(-14, Math.min(14, (-v * 1000) / d.pitch)) // keep the speed of the hand: the spring carries on from it
+    if (reduced) { s.pos = target; s.vel = 0; layout(s.pos) } else start()
   }
 
   const arrowBase =
@@ -197,7 +278,6 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
         {/* Cards. Taller than the stage so shadows are not cut; the sides fade out softly (mask) */}
         <div className="cert-track pointer-events-none absolute inset-x-0 -bottom-20 -top-20 [overflow-x:clip]">
         {Array.from({ length: total }, (_, id) => {
-          const offset = id - pos
           const isCenter = id === active
           const isLast = id === LAST
           const p = isLast ? null : projects[id]
@@ -211,6 +291,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
           return (
             <div
               key={id}
+              ref={(el) => { cardEls.current[id] = el }}
               data-card
               onClick={onCardClick}
               data-cursor={Math.abs(id - active) <= 1 ? '' : undefined}
@@ -219,7 +300,9 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
               aria-label={isCenter && !isLast ? `View ${p!.title}. Certificate ${id + 1} of ${projects.length}.` : undefined}
               className="absolute left-1/2 top-1/2 flex h-[var(--h)] w-[var(--w)] flex-col overflow-hidden rounded-[2rem] border [&_img]:pointer-events-none [&_img]:select-none"
               style={{
-                ...cardStyle(offset),
+                // position, opacity and stacking are written by the spring (placeCard); only the look is set here
+                transition: 'box-shadow 550ms ease, border-color 550ms ease',
+                willChange: 'transform',
                 cursor: isCenter && isLast && !dragging ? 'pointer' : undefined,
                 background: 'var(--color-deep)',
                 borderColor: isCenter ? 'rgb(var(--accent) / .55)' : 'rgb(var(--accent) / .25)',
@@ -301,7 +384,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
           aria-hidden={active === 0}
           tabIndex={active === 0 ? -1 : 0}
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => go(active - 1)}
+          onClick={() => step(-1)}
           className={`${arrowBase} left-3 md:left-5 ${active === 0 ? 'pointer-events-none scale-75 opacity-0' : 'opacity-100'}`}
         >
           <ArrowIcon dir="l" />
@@ -315,7 +398,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
           aria-hidden={active === MAX}
           tabIndex={active === MAX ? -1 : 0}
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => go(active + 1)}
+          onClick={() => step(1)}
           className={`${arrowBase} right-3 md:right-5 ${active === MAX ? 'pointer-events-none scale-75 opacity-0' : 'opacity-100'}`}
         >
           <ArrowIcon dir="r" />

@@ -176,29 +176,30 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   const mobileRipple = useRef<HTMLSpanElement>(null)
   const mobileTl = useRef<gsap.core.Timeline | null>(null)
 
-  // Show when active is 'work', 'experience', or 'contact'
-  const showTop = active === 'work' || active === 'experience' || active === 'contact'
-
-  // MOBILE ONLY: the back-to-top button appears once the viewport top passes
-  // this fraction of the About section (0.5 = 50%). Change to 0.3, 0.7, etc. to tune.
-  const MOBILE_ABOUT_TRIGGER = 0.5
-  const [mobileShowTop, setMobileShowTop] = useState(false)
+  // BACK-TO-TOP visibility (desktop AND mobile use this one value).
+  // It appears once the page has been scrolled past the middle of the About section and goes away again when you come back above it.
+  // It depends only on the scroll position (never on which nav item is highlighted), and has a dead-band so it can never flap
+  // on and off, or restart its animation, while you scroll through the next sections.
+  const ABOUT_TRIGGER = 0.5   // 0.5 = half of the About section. Change to 0.3, 0.7, etc. to tune.
+  const HIDE_BAND = 80        // px of scrolling back up before the button hides again
+  const [pastAbout, setPastAbout] = useState(false)
+  const showTop = pastAbout
+  const mobileShowTop = pastAbout
 
   useEffect(() => {
-    if (!isMobile) {
-      setMobileShowTop(false)
-      return
-    }
-
     let frame = 0
+    let shown = false
     const update = () => {
       frame = 0
       const about = document.getElementById('about')
       if (!about) return
       const rect = about.getBoundingClientRect()
-      const aboutTop = rect.top + window.scrollY
-      const triggerY = aboutTop + rect.height * MOBILE_ABOUT_TRIGGER
-      setMobileShowTop(window.scrollY >= triggerY)
+      const triggerY = rect.top + window.scrollY + rect.height * ABOUT_TRIGGER
+      const next = shown ? window.scrollY >= triggerY - HIDE_BAND : window.scrollY >= triggerY
+      if (next !== shown) {
+        shown = next
+        setPastAbout(next)
+      }
     }
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update)
@@ -212,7 +213,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       window.removeEventListener('resize', schedule)
       cancelAnimationFrame(frame)
     }
-  }, [isMobile])
+  }, [])
 
   // Entrance animation (runs on its own wrapper so other nav animations can't kill it)
   useGSAP(() => {
