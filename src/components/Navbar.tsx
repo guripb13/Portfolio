@@ -133,6 +133,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     pointerId: number
     startX: number
     startY: number
+    grabOffsetX: number
+    pillWidth: number
+    pillHeight: number
+    pillY: number
     targetId: string
     dragging: boolean
   } | null>(null)
@@ -609,22 +613,6 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    if (dragRef.current?.dragging) {
-      pillVisible.current = true
-      gsap.to(pillEl, {
-        x: left,
-        y: top,
-        width,
-        height,
-        opacity: 1,
-        filter: 'blur(0px)',
-        duration: 0.14,
-        ease: 'power2.out',
-        overwrite: true,
-      })
-      return
-    }
-
     if (!pillVisible.current) {
       pillVisible.current = true
       gsap.set(pillEl, {
@@ -1085,16 +1073,38 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     glideToSection(id)
   }
 
+  const followDragFocus = (clientX: number) => {
+    const navEl = nav.current
+    if (!navEl) return
+    const rect = navEl.getBoundingClientRect()
+    if (rect.width === 0) return
+    animState.current.focusX = clamp(((clientX - rect.left) / rect.width) * 100, 12, 88)
+    animState.current.radius = 50
+    animState.current.focusOpacity = 1
+    animState.current.baseOpacity = 0.08
+    animState.current.auraOpacity = 0.85
+    animState.current.transitSurge = 1
+    applyStyles()
+  }
+
   const handleNavPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (!e.isPrimary || e.button !== 0) return
     const link = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]')
     const id = link?.getAttribute('href')?.slice(1)
     if (!link || !id || id !== activeRef.current) return
+    const ulRect = ulRef.current?.getBoundingClientRect()
+    const pillRect = pill.current?.getBoundingClientRect()
+    const linkRect = link.getBoundingClientRect()
+    const startRect = pillRect && pillRect.width > 0 ? pillRect : linkRect
 
     dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
+      grabOffsetX: clamp(e.clientX - startRect.left, 0, startRect.width),
+      pillWidth: startRect.width,
+      pillHeight: startRect.height,
+      pillY: ulRect ? startRect.top - ulRect.top : 0,
       targetId: id,
       dragging: false,
     }
@@ -1110,10 +1120,29 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(dy) * 1.15) return
       drag.dragging = true
       spyLocked.current = true
+      if (pill.current) gsap.killTweensOf(pill.current)
+      gsap.killTweensOf(animState.current)
       e.currentTarget.setPointerCapture(e.pointerId)
     }
 
     e.preventDefault()
+    const ulEl = ulRef.current
+    const pillEl = pill.current
+    if (ulEl && pillEl) {
+      const ulRect = ulEl.getBoundingClientRect()
+      const maxLeft = Math.max(0, ulRect.width - drag.pillWidth)
+      const left = clamp(e.clientX - ulRect.left - drag.grabOffsetX, 0, maxLeft)
+      pillVisible.current = true
+      gsap.set(pillEl, {
+        x: left,
+        y: drag.pillY,
+        width: drag.pillWidth,
+        height: drag.pillHeight,
+        opacity: 1,
+        filter: 'blur(0px)',
+      })
+    }
+
     let nearestId = ''
     let nearestDistance = Infinity
     for (const link of links) {
@@ -1126,12 +1155,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         nearestId = link.id
       }
     }
-    if (!nearestId || nearestId === drag.targetId) return
-
-    drag.targetId = nearestId
-    setActive(nearestId)
-    const targetX = getSectionTargetPct(nearestId)
-    animateGradientTransition(targetX)
+    if (nearestId) drag.targetId = nearestId
+    followDragFocus(e.clientX)
   }
 
   const handleNavPointerUp = (e: React.PointerEvent<HTMLElement>) => {
@@ -1193,6 +1218,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const navEl = nav.current
     if (!navEl) return
     isHoveringRef.current = true
+    if (dragRef.current?.dragging) {
+      followDragFocus(e.clientX)
+      return
+    }
 
     // Find the button closest to mouse X to smoothly transition between buttons
     const mouseX = e.clientX
