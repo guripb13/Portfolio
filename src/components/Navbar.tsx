@@ -133,7 +133,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     pointerId: number
     startX: number
     startY: number
-    grabOffsetX: number
+    pointerX: number
+    centerOffsetX: number
     pillWidth: number
     pillHeight: number
     pillY: number
@@ -1105,7 +1106,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      grabOffsetX: clamp(e.clientX - startRect.left, 0, startRect.width),
+      pointerX: e.clientX,
+      centerOffsetX: e.clientX - (startRect.left + startRect.width / 2),
       pillWidth: startRect.width,
       pillHeight: startRect.height,
       pillY: ulRect ? startRect.top - ulRect.top : 0,
@@ -1131,6 +1133,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     }
 
     e.preventDefault()
+    drag.pointerX = e.clientX
     const ulEl = ulRef.current
     const pillEl = pill.current
     let nearestId = ''
@@ -1153,17 +1156,27 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       if (pillEl) {
         gsap.to(pillEl, {
           width: drag.pillWidth,
-          duration: 0.18,
-          ease: 'power2.out',
+          duration: 0.26,
+          ease: 'power2.inOut',
           overwrite: 'auto',
+          onUpdate: () => {
+            const currentUl = ulRef.current
+            if (!currentUl || !pill.current) return
+            const rect = currentUl.getBoundingClientRect()
+            const width = Number(gsap.getProperty(pill.current, 'width'))
+            const maxLeft = Math.max(0, rect.width - width)
+            const left = clamp(drag.pointerX - rect.left - drag.centerOffsetX - width / 2, 0, maxLeft)
+            gsap.set(pill.current, { x: left })
+          },
         })
       }
     }
 
     if (ulEl && pillEl) {
       const ulRect = ulEl.getBoundingClientRect()
-      const maxLeft = Math.max(0, ulRect.width - drag.pillWidth)
-      const left = clamp(e.clientX - ulRect.left - drag.grabOffsetX, 0, maxLeft)
+      const width = Number(gsap.getProperty(pillEl, 'width')) || drag.pillWidth
+      const maxLeft = Math.max(0, ulRect.width - width)
+      const left = clamp(e.clientX - ulRect.left - drag.centerOffsetX - width / 2, 0, maxLeft)
       pillVisible.current = true
       gsap.set(pillEl, {
         x: left,
