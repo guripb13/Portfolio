@@ -109,6 +109,13 @@ export default function Hero({
         ease: 'none',
         scrollTrigger: { trigger: root.current, start: 'top top', end: '65% top', scrub: true },
       })
+      gsap.to('.cursor-toggle-scroll', {
+        opacity: 0,
+        y: -90,
+        filter: 'blur(10px)',
+        ease: 'none',
+        scrollTrigger: { trigger: root.current, start: 'top top', end: '65% top', scrub: true },
+      })
     })
     return () => mm.revert()
   }, { scope: root, dependencies: [isAppLoaded] })
@@ -117,27 +124,29 @@ export default function Hero({
     <section id="top" ref={root} className="relative min-h-svh overflow-hidden">
       <style>{LANDSCAPE_CSS}</style>
 
-      <button
-        type="button"
-        aria-label={`Turn custom cursor ${customCursorEnabled ? 'off' : 'on'}`}
-        aria-pressed={customCursorEnabled}
-        title={`Custom cursor ${customCursorEnabled ? 'on' : 'off'}`}
-        onClick={onCustomCursorToggle}
-        className="cursor-toggle-glide absolute bottom-6 left-5 z-20 hidden btn btn-ghost items-center gap-2 border border-white/15 px-3 py-2 text-xs font-medium backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70 sm:left-8 md:inline-flex lg:left-24"
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
-          <path d="M5 3.5v17l5-4.5 3.2 4.5 2.2-1.6-3.1-4.5H19L5 3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        </svg>
-        <span>Cursor</span>
-        <span
-          aria-hidden="true"
-          className={`rounded-full px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide transition-colors ${
-            customCursorEnabled ? 'bg-neon/10 text-neon' : 'bg-void/10 text-mist'
-          }`}
+      <div className="cursor-toggle-scroll absolute bottom-6 left-5 z-20 hidden sm:left-8 md:block lg:left-24">
+        <button
+          type="button"
+          aria-label={`Turn custom cursor ${customCursorEnabled ? 'off' : 'on'}`}
+          aria-pressed={customCursorEnabled}
+          title={`Custom cursor ${customCursorEnabled ? 'on' : 'off'}`}
+          onClick={onCustomCursorToggle}
+          className="cursor-toggle-glide btn btn-ghost pointer-events-auto items-center gap-2 border border-white/15 px-3 py-2 text-xs font-medium backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70"
         >
-          {customCursorEnabled ? 'On' : 'Off'}
-        </span>
-      </button>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+            <path d="M5 3.5v17l5-4.5 3.2 4.5 2.2-1.6-3.1-4.5H19L5 3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          </svg>
+          <span>Cursor</span>
+          <span
+            aria-hidden="true"
+            className={`rounded-full px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide transition-colors ${
+              customCursorEnabled ? 'bg-neon/10 text-neon' : 'bg-void/10 text-mist'
+            }`}
+          >
+            {customCursorEnabled ? 'On' : 'Off'}
+          </span>
+        </button>
+      </div>
 
       <div className="hero-copy relative z-10 mx-auto flex min-h-svh w-full max-w-7xl flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+5rem)] pt-[calc(env(safe-area-inset-top)+4.75rem)] sm:px-8 md:grid md:items-center md:gap-8 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] md:px-12 md:pb-[clamp(4.5rem,10svh,7rem)] md:pt-[clamp(6rem,14svh,9rem)] lg:max-w-7xl lg:px-24 lg:grid-cols-[minmax(0,40rem)_auto] lg:justify-center lg:gap-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] xl:justify-normal xl:gap-12">
         {/* ══════════════ PHONE LAYOUT (below md) ══════════════
