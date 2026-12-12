@@ -35,6 +35,7 @@ function ScrollSync() {
 export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) {
   const lenisRef = useRef<LenisRef>(null)
   const reduced = useReducedMotion()
+  const [customCursorEnabled, setCustomCursorEnabled] = useState(true)
   const [activeProject, setActiveProject] = useState<number | null>(null)
   // Keeps the carousel in step with the viewer, so that Close always lands on the right card.
   const [carouselActiveIndex, setCarouselActiveIndex] = useState<number | null>(null)
@@ -51,6 +52,9 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
   const cancelLater = useCallback(() => {
     timers.current.forEach((t) => window.clearTimeout(t))
     timers.current = []
+  }, [])
+  const toggleCustomCursor = useCallback(() => {
+    setCustomCursorEnabled((enabled) => !enabled)
   }, [])
 
   // Tell the Loader the layout is mounted and painted (drives the last part of the ring)
@@ -120,7 +124,7 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
       <div className="ambient" aria-hidden="true" />
       <AmbientGlow />
       <SectionBackdrop suspended={viewerOpen} />
-      <CustomCursor />
+      <CustomCursor enabled={customCursorEnabled} />
 
       {/* Top Fixed Sticky Navbar */}
       <Navbar isHidden={viewerOpen || !isAppLoaded} />
@@ -131,7 +135,11 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
         style={pageHidden ? { visibility: 'hidden' } : undefined}
       >
         <main>
-          <HeroSection isAppLoaded={isAppLoaded} />
+          <HeroSection
+            isAppLoaded={isAppLoaded}
+            customCursorEnabled={customCursorEnabled}
+            onCustomCursorToggle={toggleCustomCursor}
+          />
           <AboutSection />
           <ProjectsSection onOpenProject={handleOpenProject} syncActiveIndex={carouselActiveIndex} />
           <TimelineSection />

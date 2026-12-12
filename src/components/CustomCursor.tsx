@@ -432,7 +432,7 @@ const isAlive = (el: HTMLElement) => {
   return true
 }
 
-export default function CustomCursor() {
+export default function CustomCursor({ enabled = true }: { enabled?: boolean }) {
   const lite = useLiteMode()
   const ring = useRef<SVGSVGElement>(null)
   const ringPath = useRef<SVGPathElement>(null)
@@ -442,7 +442,7 @@ export default function CustomCursor() {
     const root = document.documentElement
 
     // When lite mode is active, completely disable custom cursor and magnetic effects
-    if (lite) {
+    if (lite || !enabled) {
       root.classList.remove('has-cursor')
       document.querySelectorAll<HTMLElement>('[data-magnetic]').forEach((el) => {
         gsap.to(el, { x: 0, y: 0, scale: 1, duration: 0.3, overwrite: 'auto' })
@@ -858,7 +858,7 @@ export default function CustomCursor() {
         gsap.to(el, { x: 0, y: 0, scale: 1, duration: 0.3, overwrite: 'auto' })
       })
     }
-  }, [lite])
+  }, [enabled, lite])
 
   // Rendered straight into <body>: no parent with a transform / filter can ever move or hide the cursor
   return createPortal(
