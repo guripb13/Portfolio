@@ -123,7 +123,7 @@ export default function Hero({
         aria-pressed={customCursorEnabled}
         title={`Custom cursor ${customCursorEnabled ? 'on' : 'off'}`}
         onClick={onCustomCursorToggle}
-        className="absolute bottom-6 left-5 z-20 hidden btn btn-ghost items-center gap-2 border border-white/15 px-3 py-2 text-xs font-medium backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70 sm:left-8 md:inline-flex lg:left-24"
+        className="cursor-toggle-glide absolute bottom-6 left-5 z-20 hidden btn btn-ghost items-center gap-2 border border-white/15 px-3 py-2 text-xs font-medium backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70 sm:left-8 md:inline-flex lg:left-24"
       >
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
           <path d="M5 3.5v17l5-4.5 3.2 4.5 2.2-1.6-3.1-4.5H19L5 3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />

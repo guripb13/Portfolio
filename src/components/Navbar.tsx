@@ -546,6 +546,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     if (progress <= 0.001) {
       if (lastVeil.current === 'off') return
       lastVeil.current = 'off'
+      document.documentElement.style.setProperty('--cursor-toggle-glide-blur', '0px')
       style.backdropFilter = 'none'
       if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = 'none'
       style.backgroundColor = 'transparent'
@@ -563,6 +564,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     lastVeil.current = key
 
     const filterVal = `blur(${blurPx}px)`
+    document.documentElement.style.setProperty('--cursor-toggle-glide-blur', `${blurPx}px`)
     style.backdropFilter = filterVal
     if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = filterVal
     style.backgroundColor = tint
@@ -865,6 +867,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         window.clearTimeout(lockTimer.current)
       }
       document.documentElement.removeAttribute('data-nav-highlight-dragging')
+      document.documentElement.style.removeProperty('--cursor-toggle-glide-blur')
       if (glideRef.current) {
         gsap.ticker.remove(glideRef.current)
         glideRef.current = null

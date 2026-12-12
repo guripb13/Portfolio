@@ -450,6 +450,7 @@ a *, button *, [role="button"] * {
 }
 
 /* ───────── Custom cursor ───────── */
+.cursor-toggle-glide { filter: blur(var(--cursor-toggle-glide-blur, 0px)); }
 @media (hover: hover) and (pointer: fine) and (min-width: 768px) { html.has-cursor, html.has-cursor * { cursor: none !important; } }
 .cursor-glow, .cursor-ring {
   position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; border-radius: 50%;
