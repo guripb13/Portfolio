@@ -129,6 +129,15 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   const spyLocked = useRef(false)
   const syncSpy = useRef<() => void>(() => {})
   const lockTimer = useRef<number | undefined>(undefined)
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    targetId: string
+    dragging: boolean
+  } | null>(null)
+  const suppressClickRef = useRef(false)
+  const suppressClickTimer = useRef<number | undefined>(undefined)
   // The running glide (a GSAP-ticker callback), or null when nothing is gliding
   const glideRef = useRef<(() => void) | null>(null)
   // Section the person clicked: stays highlighted until they scroll on their own (stops the highlight flipping to a neighbour on landing)
@@ -600,6 +609,22 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
+    if (dragRef.current?.dragging) {
+      pillVisible.current = true
+      gsap.to(pillEl, {
+        x: left,
+        y: top,
+        width,
+        height,
+        opacity: 1,
+        filter: 'blur(0px)',
+        duration: 0.14,
+        ease: 'power2.out',
+        overwrite: true,
+      })
+      return
+    }
+
     if (!pillVisible.current) {
       pillVisible.current = true
       gsap.set(pillEl, {
@@ -1049,7 +1074,86 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
   const go = (e: React.MouseEvent, id: string) => {
     e.preventDefault()
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
+      if (suppressClickTimer.current !== undefined) {
+        window.clearTimeout(suppressClickTimer.current)
+        suppressClickTimer.current = undefined
+      }
+      return
+    }
     glideToSection(id)
+  }
+
+  const handleNavPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (!e.isPrimary || e.button !== 0) return
+    const link = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]')
+    const id = link?.getAttribute('href')?.slice(1)
+    if (!link || !id || id !== activeRef.current) return
+
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      targetId: id,
+      dragging: false,
+    }
+  }
+
+  const handleNavPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== e.pointerId) return
+
+    if (!drag.dragging) {
+      const dx = e.clientX - drag.startX
+      const dy = e.clientY - drag.startY
+      if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(dy) * 1.15) return
+      drag.dragging = true
+      spyLocked.current = true
+      e.currentTarget.setPointerCapture(e.pointerId)
+    }
+
+    e.preventDefault()
+    let nearestId = ''
+    let nearestDistance = Infinity
+    for (const link of links) {
+      const el = linkRefs.current[link.id]
+      if (!el) continue
+      const rect = el.getBoundingClientRect()
+      const distance = Math.abs(e.clientX - (rect.left + rect.width / 2))
+      if (distance < nearestDistance) {
+        nearestDistance = distance
+        nearestId = link.id
+      }
+    }
+    if (!nearestId || nearestId === drag.targetId) return
+
+    drag.targetId = nearestId
+    setActive(nearestId)
+    const targetX = getSectionTargetPct(nearestId)
+    animateGradientTransition(targetX)
+  }
+
+  const handleNavPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== e.pointerId) return
+    dragRef.current = null
+    if (!drag.dragging) return
+
+    e.preventDefault()
+    suppressClickRef.current = true
+    suppressClickTimer.current = window.setTimeout(() => {
+      suppressClickRef.current = false
+      suppressClickTimer.current = undefined
+    }, 0)
+    glideToSection(drag.targetId)
+  }
+
+  const handleNavPointerCancel = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== e.pointerId) return
+    dragRef.current = null
+    if (drag.dragging) unlockSpy()
   }
 
   const handleButtonEnter = (id: string) => {
@@ -1303,6 +1407,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
                   <nav
                     aria-label="Primary"
                     className="relative flex items-center gap-1 p-1.5 text-sm rounded-full overflow-hidden border border-transparent"
+                    style={{ touchAction: 'pan-y' }}
+                    onPointerDown={handleNavPointerDown}
+                    onPointerMove={handleNavPointerMove}
+                    onPointerUp={handleNavPointerUp}
+                    onPointerCancel={handleNavPointerCancel}
                   >
                     {/* Dynamic active/hover glow inside the glass beneath active section button */}
                     <div aria-hidden="true" className="gemini-active-glow" />
