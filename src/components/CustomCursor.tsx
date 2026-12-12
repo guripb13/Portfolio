@@ -566,7 +566,8 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       if (!ok) { rejEl = el; rejAt = performance.now() }
       return ok
     }
-    const gliding = () => isGliding || root.hasAttribute('data-nav-gliding')
+    const gliding = () =>
+      isGliding || root.hasAttribute('data-nav-gliding') || root.hasAttribute('data-nav-highlight-dragging')
 
     /* ── magnetic pull (elements with [data-magnetic]) ── */
     const releaseMagnet = (el: HTMLElement) => {

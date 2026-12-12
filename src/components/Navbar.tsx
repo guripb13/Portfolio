@@ -864,6 +864,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       if (lockTimer.current !== undefined) {
         window.clearTimeout(lockTimer.current)
       }
+      document.documentElement.removeAttribute('data-nav-highlight-dragging')
       if (glideRef.current) {
         gsap.ticker.remove(glideRef.current)
         glideRef.current = null
@@ -1120,6 +1121,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       if (Math.abs(dx) < 6 || Math.abs(dx) <= Math.abs(dy) * 1.15) return
       drag.dragging = true
       spyLocked.current = true
+      document.documentElement.setAttribute('data-nav-highlight-dragging', 'true')
       if (pill.current) gsap.killTweensOf(pill.current)
       gsap.killTweensOf(animState.current)
       e.currentTarget.setPointerCapture(e.pointerId)
@@ -1128,22 +1130,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     e.preventDefault()
     const ulEl = ulRef.current
     const pillEl = pill.current
-    if (ulEl && pillEl) {
-      const ulRect = ulEl.getBoundingClientRect()
-      const maxLeft = Math.max(0, ulRect.width - drag.pillWidth)
-      const left = clamp(e.clientX - ulRect.left - drag.grabOffsetX, 0, maxLeft)
-      pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: drag.pillY,
-        width: drag.pillWidth,
-        height: drag.pillHeight,
-        opacity: 1,
-        filter: 'blur(0px)',
-      })
-    }
-
     let nearestId = ''
+    let nearestLink: HTMLAnchorElement | null = null
     let nearestDistance = Infinity
     for (const link of links) {
       const el = linkRefs.current[link.id]
@@ -1153,9 +1141,35 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       if (distance < nearestDistance) {
         nearestDistance = distance
         nearestId = link.id
+        nearestLink = el
       }
     }
-    if (nearestId) drag.targetId = nearestId
+    if (nearestId && nearestLink && nearestId !== drag.targetId) {
+      drag.targetId = nearestId
+      drag.pillWidth = nearestLink.getBoundingClientRect().width
+      if (pillEl) {
+        gsap.to(pillEl, {
+          width: drag.pillWidth,
+          duration: 0.18,
+          ease: 'power2.out',
+          overwrite: 'auto',
+        })
+      }
+    }
+
+    if (ulEl && pillEl) {
+      const ulRect = ulEl.getBoundingClientRect()
+      const maxLeft = Math.max(0, ulRect.width - drag.pillWidth)
+      const left = clamp(e.clientX - ulRect.left - drag.grabOffsetX, 0, maxLeft)
+      pillVisible.current = true
+      gsap.set(pillEl, {
+        x: left,
+        y: drag.pillY,
+        height: drag.pillHeight,
+        opacity: 1,
+        filter: 'blur(0px)',
+      })
+    }
     followDragFocus(e.clientX)
   }
 
@@ -1165,6 +1179,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     dragRef.current = null
     if (!drag.dragging) return
 
+    document.documentElement.removeAttribute('data-nav-highlight-dragging')
     e.preventDefault()
     suppressClickRef.current = true
     suppressClickTimer.current = window.setTimeout(() => {
@@ -1172,13 +1187,23 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       suppressClickTimer.current = undefined
     }, 0)
     glideToSection(drag.targetId)
+    if (drag.targetId === activeRef.current) updatePillPosition(true)
   }
 
   const handleNavPointerCancel = (e: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== e.pointerId) return
     dragRef.current = null
-    if (drag.dragging) unlockSpy()
+    if (drag.dragging) {
+      document.documentElement.removeAttribute('data-nav-highlight-dragging')
+      unlockSpy()
+      updatePillPosition(true)
+      if (activeRef.current && activeRef.current !== 'top') {
+        animateGradientTransition(getSectionTargetPct(activeRef.current), 0.3)
+      } else {
+        transitionToIdle(0.3)
+      }
+    }
   }
 
   const handleButtonEnter = (id: string) => {
