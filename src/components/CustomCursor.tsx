@@ -473,6 +473,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
 
     const ptr = { x: window.innerWidth / 2, y: window.innerHeight / 2 }
     let shown = false
+    let lensTextActive = false
     let locked: HTMLElement | null = null // element the ring currently wraps
     let lockedRadius = 0
     let grow = false
@@ -530,10 +531,53 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     // The system cursor is hidden only while the custom one is really on screen, so there is never a moment with no cursor at all
     const show = (on: boolean) => {
       shown = on
-      if (lens.current) lens.current.style.opacity = on ? '1' : '0'
+      if (!on) lensTextActive = false
+      if (lens.current) lens.current.style.opacity = on && lensTextActive ? '1' : '0'
       r.style.opacity = on ? '1' : '0'
       d.style.opacity = on ? '1' : '0'
       root.classList.toggle('has-cursor', on)
+    }
+
+    const textAtPointer = (target: Element | null) => {
+      if (!target || target.closest('a, button, [role="button"], input, textarea, select, [contenteditable="true"]')) {
+        return false
+      }
+
+      const textBlocks = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, dt, dd'
+      let scope: Element | null = target
+      while (scope && scope !== document.body) {
+        const hasDirectText = Array.from(scope.childNodes).some(
+          (node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
+        )
+        const isTextBlock = scope.matches(textBlocks)
+        if (hasDirectText || isTextBlock) {
+          const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+          let node: Node | null
+          while ((node = walker.nextNode())) {
+            if (!node.textContent?.trim()) continue
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            const isHit = Array.from(range.getClientRects()).some(
+              (rect) =>
+                ptr.x >= rect.left &&
+                ptr.x <= rect.right &&
+                ptr.y >= rect.top &&
+                ptr.y <= rect.bottom,
+            )
+            range.detach()
+            if (isHit) return true
+          }
+          if (isTextBlock) return false
+        }
+        if (scope.matches('section, article, main')) return false
+        scope = scope.parentElement
+      }
+      return false
+    }
+
+    const refreshLens = (target: Element | null) => {
+      lensTextActive = textAtPointer(target)
+      if (lens.current) lens.current.style.opacity = shown && lensTextActive ? '1' : '0'
     }
 
     /* ── lock / release ── */
@@ -643,6 +687,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       zoneDirty = true
       // Re-evaluate what is under the cursor once the target section is reached and the blur is gone
       lastTarget = document.elementFromPoint(ptr.x, ptr.y)
+      refreshLens(lastTarget)
       evaluate(lastTarget)
     }
 
@@ -670,6 +715,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       scrollRaf = requestAnimationFrame(() => {
         scrollRaf = 0
         lastTarget = document.elementFromPoint(ptr.x, ptr.y)
+        refreshLens(lastTarget)
         evaluate(lastTarget)
       })
     }
@@ -709,6 +755,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
 
       if (moved) {
         moved = false
+        refreshLens(lastTarget)
         updateMagnet()
         evaluate(lastTarget)
       }
@@ -726,6 +773,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
             const t = document.elementFromPoint(ptr.x, ptr.y)
             if (t !== lastTarget) {
               lastTarget = t
+              refreshLens(t)
               updateMagnet()
               evaluate(t)
             }
