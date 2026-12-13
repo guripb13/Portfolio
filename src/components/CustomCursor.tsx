@@ -76,9 +76,8 @@ html[data-theme="light"]{
 }
 .pc-lens.is-collapsed{scale:0}
 .pc-ring.is-collapsed{scale:0}
-.pc-dot.is-collapsed .pc-dot-i{scale:0}
 @media (prefers-reduced-motion:reduce){
-  .pc-lens,.pc-ring,.pc-dot,.pc-dot-i{transition-duration:0s!important}
+  .pc-lens,.pc-ring{transition-duration:0s!important}
 }
 .pc-ring path{ fill: var(--pc-fill); stroke: var(--pc-line); stroke-width: 1; stroke-linejoin: round; transition: stroke .25s ease, fill .25s ease, stroke-width .25s ease; }
 .pc-ring.is-grow path{ stroke: var(--pc-line-strong); }
@@ -98,13 +97,13 @@ html.lite-mode .pc-lens, html.lite-mode .pc-ring, html.lite-mode .pc-dot{ displa
 /** Inline, so the cursor can never end up invisible because a stylesheet did not apply */
 const RING_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 90, pointerEvents: 'none', opacity: 0,
-  width: 1, height: 1, overflow: 'visible', willChange: 'transform',
+  width: 1, height: 1, overflow: 'visible', willChange: 'transform', scale: 1,
   transformOrigin: '0 0', transition: 'opacity .22s ease, scale .42s cubic-bezier(.16,1,.3,1)',
 }
 const DOT_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 91, pointerEvents: 'none', opacity: 0,
   width: 5, height: 5, margin: '-2.5px 0 0 -2.5px', willChange: 'transform',
-  transformOrigin: 'center', transition: 'opacity .22s ease, scale .42s cubic-bezier(.16,1,.3,1)',
+  transition: 'opacity .22s ease',
 }
 const DOT_INNER_STYLE: React.CSSProperties = {
   display: 'block', width: '100%', height: '100%', borderRadius: '50%', background: 'var(--pc-dot, #fff)',
@@ -215,6 +214,13 @@ const createLiquid = () => {
     rw = rh = rr = -1
     asleep = false; force = true
     sig.fill(NaN)
+  }
+
+  const anchor = (x: number, y: number) => {
+    out.x = x; out.y = y
+    bvx = bvy = bax = bay = svx = svy = 0
+    tow = false
+    asleep = false; force = true
   }
 
   /** Advance the droplet by dt seconds. Returns bit 1 = the droplet moved, bit 2 = its outline changed. */
@@ -432,7 +438,7 @@ const createLiquid = () => {
   }
 
   const drive: Drive = { px: 0, py: 0, tx: 0, ty: 0, tw: BASE, th: BASE, tr: BASE / 2, f: 1, kb: 0, kw: 0, cb: 0, dead: false, sw: 20, sz: 1, lq: 1, contact: false, snap: 0 }
-  return { out, drive, update, path, reset }
+  return { out, drive, update, path, reset, anchor }
 }
 /* ENGINE-END */
 
@@ -485,6 +491,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     let lensTextActive = false
     let locked: HTMLElement | null = null // element the ring currently wraps
     let lockedRadius = 0
+    let membraneCollapsed = false
     let grow = false
     let growSince = 0 // ticker time when the pointer landed on a card
     let timer = 0
@@ -542,8 +549,8 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       shown = on
       if (!on) {
         lensTextActive = false
+        membraneCollapsed = false
         r.classList.remove('is-collapsed')
-        d.classList.remove('is-collapsed')
         lens.current?.classList.remove('is-collapsed')
       }
       if (lens.current) lens.current.style.opacity = on && lensTextActive ? '1' : '0'
@@ -679,8 +686,12 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
         return
       }
       const collapse = !!t?.closest(COLLAPSE) && !t?.closest(PRESERVE_CURSOR)
-      r.classList.toggle('is-collapsed', collapse)
-      d.classList.toggle('is-collapsed', collapse)
+      if (collapse !== membraneCollapsed) {
+        membraneCollapsed = collapse
+        r.classList.toggle('is-collapsed', collapse)
+        eng.anchor(ptr.x, ptr.y)
+        r.style.transform = `translate3d(${ptr.x}px, ${ptr.y}px, 0)`
+      }
       lens.current?.classList.toggle('is-collapsed', collapse)
       if (collapse) {
         if (locked) release()
@@ -701,8 +712,9 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     const onGlideStart = () => {
       isGliding = true
       release()
+      if (membraneCollapsed) eng.anchor(ptr.x, ptr.y)
+      membraneCollapsed = false
       r.classList.remove('is-collapsed')
-      d.classList.remove('is-collapsed')
       lens.current?.classList.remove('is-collapsed')
       if (magnet) { releaseMagnet(magnet); magnet = null }
       setGrow(false)
@@ -777,6 +789,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
         const position = `translate3d(${ptr.x}px, ${ptr.y}px, 0)`
         d.style.transform = position
         if (lens.current) lens.current.style.transform = position
+        if (membraneCollapsed) r.style.transform = position
       }
 
       if (moved) {
@@ -897,7 +910,9 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
 
       const flags = eng.update(dt, I)
       // Position: transform only (compositor), written only when the droplet actually moved
-      if (flags & 1) r.style.transform = `translate3d(${eng.out.x.toFixed(2)}px, ${eng.out.y.toFixed(2)}px, 0)`
+      if (flags & 1 && !membraneCollapsed) {
+        r.style.transform = `translate3d(${eng.out.x.toFixed(2)}px, ${eng.out.y.toFixed(2)}px, 0)`
+      }
       // Outline: rewritten only when the shape actually changed (a still or gliding droplet costs nothing)
       if (flags & 2) rp.setAttribute('d', eng.path())
     }
@@ -933,7 +948,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       root.removeEventListener('pointerleave', onLeaveDoc)
       root.classList.remove('has-cursor')
       r.classList.remove('is-grow', 'is-locked', 'is-card-locked', 'is-collapsed')
-      d.classList.remove('is-collapsed')
       lens.current?.classList.remove('is-collapsed')
       show(false)
       if (magnet) {
