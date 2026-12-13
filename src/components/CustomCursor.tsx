@@ -71,12 +71,8 @@ html[data-theme="light"]{
 .pc-lens{
   position:fixed;left:0;top:0;z-index:89;width:36px;height:36px;margin:-18px 0 0 -18px;
   border-radius:50%;pointer-events:none;opacity:0;background:rgb(0 105 255 / .92);
-  mix-blend-mode:color;will-change:transform,opacity;scale:1;transform-origin:center;
-  transition:opacity .22s ease,scale .42s cubic-bezier(.16,1,.3,1);
+  mix-blend-mode:color;will-change:transform,opacity;transition:opacity .22s ease;
 }
-.pc-lens.is-collapsed{scale:0}
-.pc-ring{scale:1}
-.pc-ring.is-collapsed{scale:0}
 @media (prefers-reduced-motion:reduce){
   .pc-lens,.pc-ring{transition-duration:0s!important}
 }
@@ -99,7 +95,7 @@ html.lite-mode .pc-lens, html.lite-mode .pc-ring, html.lite-mode .pc-dot{ displa
 const RING_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 90, pointerEvents: 'none', opacity: 0,
   width: 1, height: 1, overflow: 'visible', willChange: 'transform',
-  transformOrigin: '0 0', transition: 'opacity .22s ease, scale .42s cubic-bezier(.16,1,.3,1)',
+  transition: 'opacity .22s ease',
 }
 const DOT_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 91, pointerEvents: 'none', opacity: 0,
@@ -493,6 +489,24 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     let locked: HTMLElement | null = null // element the ring currently wraps
     let lockedRadius = 0
     let membraneCollapsed = false
+    const membraneScale = { value: 1 }
+    const setMembraneCollapsed = (collapsed: boolean, immediate = false) => {
+      membraneCollapsed = collapsed
+      gsap.killTweensOf(membraneScale)
+      const scale = collapsed ? 0 : 1
+      if (lens.current) lens.current.style.opacity = shown && lensTextActive && !collapsed ? '1' : '0'
+      if (immediate || reduced) {
+        membraneScale.value = scale
+        rp.setAttribute('transform', `scale(${scale})`)
+        return
+      }
+      gsap.to(membraneScale, {
+        value: scale,
+        duration: 0.42,
+        ease: 'power3.inOut',
+        onUpdate: () => rp.setAttribute('transform', `scale(${membraneScale.value})`),
+      })
+    }
     let grow = false
     let growSince = 0 // ticker time when the pointer landed on a card
     let timer = 0
@@ -550,11 +564,9 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       shown = on
       if (!on) {
         lensTextActive = false
-        membraneCollapsed = false
-        r.classList.remove('is-collapsed')
-        lens.current?.classList.remove('is-collapsed')
+        setMembraneCollapsed(false, true)
       }
-      if (lens.current) lens.current.style.opacity = on && lensTextActive ? '1' : '0'
+      if (lens.current) lens.current.style.opacity = on && lensTextActive && !membraneCollapsed ? '1' : '0'
       r.style.opacity = on ? '1' : '0'
       d.style.opacity = on ? '1' : '0'
       root.classList.toggle('has-cursor', on)
@@ -599,7 +611,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
 
     const refreshLens = (target: Element | null) => {
       lensTextActive = textAtPointer(target)
-      if (lens.current) lens.current.style.opacity = shown && lensTextActive ? '1' : '0'
+      if (lens.current) lens.current.style.opacity = shown && lensTextActive && !membraneCollapsed ? '1' : '0'
     }
 
     /* ── lock / release ── */
@@ -688,12 +700,10 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       }
       const collapse = !!t?.closest(COLLAPSE) && !t?.closest(PRESERVE_CURSOR)
       if (collapse !== membraneCollapsed) {
-        membraneCollapsed = collapse
-        r.classList.toggle('is-collapsed', collapse)
         eng.anchor(ptr.x, ptr.y)
         r.style.transform = `translate3d(${ptr.x}px, ${ptr.y}px, 0)`
+        setMembraneCollapsed(collapse)
       }
-      lens.current?.classList.toggle('is-collapsed', collapse)
       if (collapse) {
         if (locked) release()
         setGrow(false)
@@ -714,9 +724,8 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       isGliding = true
       release()
       if (membraneCollapsed) eng.anchor(ptr.x, ptr.y)
-      membraneCollapsed = false
-      r.classList.remove('is-collapsed')
-      lens.current?.classList.remove('is-collapsed')
+      setMembraneCollapsed(false)
+      if (lens.current) lens.current.style.opacity = '0'
       if (magnet) { releaseMagnet(magnet); magnet = null }
       setGrow(false)
       r.classList.remove('is-grow')
@@ -948,8 +957,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       mqAny.removeEventListener('change', calcDesktop)
       root.removeEventListener('pointerleave', onLeaveDoc)
       root.classList.remove('has-cursor')
-      r.classList.remove('is-grow', 'is-locked', 'is-card-locked', 'is-collapsed')
-      lens.current?.classList.remove('is-collapsed')
+      r.classList.remove('is-grow', 'is-locked', 'is-card-locked')
       show(false)
       if (magnet) {
         releaseMagnet(magnet)
@@ -967,7 +975,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       <style>{CURSOR_CSS}</style>
       <div ref={lens} className="pc-lens" aria-hidden="true" />
       <svg ref={ring} className="pc-ring" aria-hidden="true" width="1" height="1" style={lite ? { ...RING_STYLE, display: 'none' } : RING_STYLE}>
-        <path ref={ringPath} d="" fill="none" stroke="rgba(255,255,255,.55)" strokeWidth="1" />
+        <path ref={ringPath} d="" transform="scale(1)" fill="none" stroke="rgba(255,255,255,.55)" strokeWidth="1" />
       </svg>
       <div ref={dot} className="pc-dot" aria-hidden="true" style={lite ? { ...DOT_STYLE, display: 'none' } : DOT_STYLE}>
         <i className="pc-dot-i" style={DOT_INNER_STYLE} />
