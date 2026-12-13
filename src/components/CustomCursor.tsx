@@ -75,6 +75,7 @@ html[data-theme="light"]{
   transition:opacity .22s ease,scale .42s cubic-bezier(.16,1,.3,1);
 }
 .pc-lens.is-collapsed{scale:0}
+.pc-ring{scale:1}
 .pc-ring.is-collapsed{scale:0}
 @media (prefers-reduced-motion:reduce){
   .pc-lens,.pc-ring{transition-duration:0s!important}
@@ -97,7 +98,7 @@ html.lite-mode .pc-lens, html.lite-mode .pc-ring, html.lite-mode .pc-dot{ displa
 /** Inline, so the cursor can never end up invisible because a stylesheet did not apply */
 const RING_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 90, pointerEvents: 'none', opacity: 0,
-  width: 1, height: 1, overflow: 'visible', willChange: 'transform', scale: 1,
+  width: 1, height: 1, overflow: 'visible', willChange: 'transform',
   transformOrigin: '0 0', transition: 'opacity .22s ease, scale .42s cubic-bezier(.16,1,.3,1)',
 }
 const DOT_STYLE: React.CSSProperties = {
