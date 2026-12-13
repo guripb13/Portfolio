@@ -1,0 +1,705 @@
+/* ==========================================================================
+   LIQUID GLASS  ·  navigation bar + buttons (+ the project viewer's controls)
+   --------------------------------------------------------------------------
+   Imported by src/main.tsx right AFTER index.css. These rules are un-layered,
+   so they sit on top of the existing look without editing index.css, Navbar.tsx
+   or any component. Delete the one import line in main.tsx to switch the whole
+   effect off again.
+
+   How the glass is built (CSS only: no images, no JS, no libraries)
+     1. backdrop-filter: blur + saturate (+ brightness on the nav). The colours
+        behind a control are softened and boosted, so they visibly tint the glass.
+     2. Translucent layered fills: a body tint, a top specular cap, a cool bloom
+        and a warm bounce light. The surface reads as curved, not flat.
+     3. Rim light: a 1px gradient ring (mask-composite) that is bright on the
+        top-left and bottom-right edges and clear in between, like a bevelled edge.
+     4. Inset highlights/shadows give thickness; the outer shadow lifts the glass.
+     5. A light sweep (pseudo-element) on hover. Pressed and keyboard-focus
+        states are separate rules below.
+
+   Rules this file follows
+     - Every backdrop-filter is written as "-webkit-backdrop-filter" FIRST, then
+       "backdrop-filter". The build's CSS minifier drops the unprefixed property
+       when it comes first (that is why the old nav surface had no blur in
+       Chrome / Edge / Firefox).
+     - Elements with [data-magnetic] get their transform from GSAP (see
+       CustomCursor.tsx and the note in ShareButton.tsx): nothing here sets a
+       transform, scale or transform-transition on them. Pressed = shadow, inset
+       and highlight changes. Only pure touch devices (no mouse at all) and
+       non-magnetic buttons also get a gentle scale.
+   ========================================================================== */
+
+
+/* ───────── 1 · Tokens ───────── */
+:root {
+  --lg-ease: cubic-bezier(.22, 1, .36, 1);
+  --lg-fast: .16s;
+  --lg-base: .32s;
+  --lg-sweep: .85s;
+
+  /* what the glass does to the page behind it */
+  --lg-nav-blur: 26px;
+  --lg-nav-sat: 200%;
+  --lg-nav-bright: .46;      /* <1 keeps labels readable when a bright image scrolls under the bar */
+  --lg-btn-blur: 16px;
+  --lg-btn-sat: 190%;
+
+  /* translucent body tints (the page colours show through these) */
+  --lg-nav-tint: rgb(24 30 50 / .72);
+  --lg-primary-tint: rgb(30 96 220 / .82);       /* deeper than the accent so white labels keep their contrast */
+  --lg-ghost-tint: rgb(150 175 255 / .07);
+  --lg-icon-tint: rgb(14 20 40 / .46);
+
+  /* keyboard focus */
+  --lg-focus: #9cc4ff;
+  --lg-focus-halo: rgb(var(--accent) / .34);
+}
+
+html[data-theme="light"] {
+  --lg-nav-sat: 190%;
+  --lg-nav-bright: 1.1;      /* lifts dark content that scrolls under the light bar */
+
+  --lg-nav-tint: rgb(246 249 255 / .76);
+  --lg-primary-tint: rgb(20 78 200 / .94);
+  --lg-ghost-tint: rgb(255 255 255 / .5);
+  --lg-icon-tint: rgb(255 255 255 / .6);
+
+  --lg-focus: #1d4ed8;
+  --lg-focus-halo: rgb(var(--accent) / .26);
+}
+
+/* Lite mode: same look, much cheaper blur */
+html.lite-mode {
+  --lg-nav-blur: 12px;
+  --lg-btn-blur: 8px;
+}
+
+
+/* ───────── 2 · Navigation bar ─────────
+   The visible glass is .nav-shape-surface: a layer clipped by JS to the live capsule outline
+   (it also grows around the Back-to-top button). --nav-reach is the strip on the left that is
+   reserved for that button, so the highlights below are sized to the capsule itself. */
+.nav-shape-surface {
+  background:
+    /* top specular cap: the first 1.5px is hidden under the border ring */
+    linear-gradient(180deg, rgb(255 255 255 / .28) 1.5px, rgb(255 255 255 / .1) 12px, rgb(255 255 255 / 0) 28px),
+    /* cool bloom from the top-left, like a window reflected in the glass */
+    radial-gradient(75% 125% at 10% -35%, rgb(140 190 255 / .22) 0%, rgb(140 190 255 / 0) 62%) right top / calc(100% - var(--nav-reach, 90px)) 100% no-repeat,
+    /* warm bounce light from the bottom-right */
+    radial-gradient(65% 150% at 94% 135%, rgb(255 196 224 / .12) 0%, rgb(255 196 224 / 0) 64%) right top / calc(100% - var(--nav-reach, 90px)) 100% no-repeat,
+    /* translucent body */
+    var(--lg-nav-tint);
+  -webkit-backdrop-filter: blur(var(--lg-nav-blur)) saturate(var(--lg-nav-sat)) brightness(var(--lg-nav-bright));
+  backdrop-filter: blur(var(--lg-nav-blur)) saturate(var(--lg-nav-sat)) brightness(var(--lg-nav-bright));
+  box-shadow: none;
+}
+
+html[data-theme="light"] .nav-shape-surface {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .85) 1.5px, rgb(255 255 255 / .38) 12px, rgb(255 255 255 / 0) 30px),
+    radial-gradient(75% 170% at 10% -35%, rgb(120 170 255 / .30) 0%, rgb(120 170 255 / 0) 62%) right top / calc(100% - var(--nav-reach, 90px)) 100% no-repeat,
+    radial-gradient(65% 150% at 94% 135%, rgb(255 190 215 / .22) 0%, rgb(255 190 215 / 0) 64%) right top / calc(100% - var(--nav-reach, 90px)) 100% no-repeat,
+    var(--lg-nav-tint);
+  box-shadow: none;
+}
+
+/* Specular rim on the thin border ring (the ring layer is clipped to the capsule outline,
+   so this follows the live shape): bright at the top-left and bottom-right, clear between. */
+.nav-shape-ring::after {
+  content: "";
+  position: absolute;
+  top: 0; bottom: 0; right: 0;
+  left: var(--nav-reach, 90px);
+  pointer-events: none;
+  background: linear-gradient(118deg,
+    rgb(255 255 255 / .78) 0%, rgb(255 255 255 / .28) 14%, rgb(255 255 255 / 0) 34%,
+    rgb(255 255 255 / 0) 62%, rgb(255 255 255 / .3) 86%, rgb(255 255 255 / .6) 100%);
+}
+html[data-theme="light"] .nav-shape-ring::after {
+  background: linear-gradient(118deg,
+    rgb(255 255 255 / .9) 0%, rgb(255 255 255 / .35) 14%, rgb(255 255 255 / 0) 34%,
+    rgb(255 255 255 / 0) 62%, rgb(255 255 255 / .35) 86%, rgb(255 255 255 / .7) 100%);
+}
+
+/* Sliding "you are here" pill: gradients only (it sits inside the already blurred bar and GSAP animates
+   its transform / filter, so it gets no backdrop-filter and no transform of its own) */
+header nav[aria-label="Primary"] ul > span[aria-hidden="true"] {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .34) 0%, rgb(255 255 255 / .10) 42%, rgb(255 255 255 / .04) 100%),
+    rgb(var(--accent) / .24);
+  border-color: rgb(255 255 255 / .26);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / .55),
+    inset 0 -1px 0 rgb(255 255 255 / .10),
+    inset 0 0 10px rgb(255 255 255 / .08),
+    0 4px 14px -4px rgb(var(--accent) / .45);
+}
+html[data-theme="light"] header nav[aria-label="Primary"] ul > span[aria-hidden="true"] {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .9) 0%, rgb(255 255 255 / .35) 46%, rgb(255 255 255 / .1) 100%),
+    rgb(37 99 235 / .12);
+  border-color: rgb(37 99 235 / .22);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / .95),
+    inset 0 -1px 0 rgb(37 99 235 / .08),
+    0 4px 12px -4px rgb(37 99 235 / .3);
+}
+
+/* Links: crisp labels over whatever is behind the glass */
+header nav[aria-label="Primary"] a {
+  text-shadow: 0 1px 10px rgb(0 0 0 / .4);
+}
+html[data-theme="light"] header nav[aria-label="Primary"] a {
+  text-shadow: 0 1px 0 rgb(255 255 255 / .7);
+}
+
+/* Hover: a soft glass bubble under the hovered link (the active link already has the sliding pill) */
+header nav[aria-label="Primary"] a::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(255 255 255 / .20), rgb(255 255 255 / .05));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .30), inset 0 0 0 1px rgb(255 255 255 / .08);
+  opacity: 0;
+  transition: opacity var(--lg-fast) ease;
+}
+html[data-theme="light"] header nav[aria-label="Primary"] a::before {
+  background: linear-gradient(180deg, rgb(255 255 255 / .8), rgb(37 99 235 / .07));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 0 0 1px rgb(37 99 235 / .10);
+}
+@media (hover: hover) {
+  header nav[aria-label="Primary"] a:not([aria-current]):hover::before { opacity: 1; }
+}
+
+/* Keyboard focus: drawn INSIDE the link because the bar clips anything outside it */
+header nav[aria-label="Primary"] a:focus-visible {
+  outline: 2px solid var(--lg-focus);
+  outline-offset: -2px;
+  border-radius: 999px;
+}
+header nav[aria-label="Primary"] a:focus-visible::before { opacity: 1; }
+
+
+/* ───────── 3 · Shared glass-button mechanics ─────────
+   Rim light (::before) + hover sheen and light sweep (::after). Both pseudo-elements sit BEHIND the
+   label (z-index -1 inside an isolated stacking context) and never take pointer events. */
+.btn,
+button[aria-label="Back to top"]:not(.top-btn),
+button.cert-arrow {
+  -webkit-backdrop-filter: blur(var(--lg-btn-blur)) saturate(var(--lg-btn-sat));
+  backdrop-filter: blur(var(--lg-btn-blur)) saturate(var(--lg-btn-sat));
+  isolation: isolate;
+}
+.btn:where(:not(.absolute, .fixed, .sticky)) { position: relative; }
+
+.btn::before,
+button[aria-label="Back to top"]:not(.top-btn)::before,
+button.cert-arrow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(140deg,
+    rgb(255 255 255 / .85) 0%, rgb(255 255 255 / .16) 26%, rgb(255 255 255 / 0) 50%,
+    rgb(255 255 255 / .18) 76%, rgb(255 255 255 / .6) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: .8;
+  transition: opacity var(--lg-base) var(--lg-ease);
+}
+
+.btn::after,
+button[aria-label="Back to top"]:not(.top-btn)::after,
+button.cert-arrow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .4) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(180deg, rgb(255 255 255 / .08), rgb(255 255 255 / .01)) 0 0 / 100% 100% no-repeat;
+  opacity: 0;
+  transition: opacity var(--lg-base) var(--lg-ease);
+}
+
+@media (hover: hover) {
+  .btn:hover::before,
+  button[aria-label="Back to top"]:not(.top-btn):hover::before,
+  button.cert-arrow:hover::before { opacity: 1; }
+
+  .btn:hover::after,
+  button[aria-label="Back to top"]:not(.top-btn):hover::after,
+  button.cert-arrow:hover::after {
+    opacity: 1;
+    background-position: 0% 0, 0 0;
+    transition: opacity var(--lg-base) var(--lg-ease), background-position var(--lg-sweep) var(--lg-ease);
+  }
+}
+
+.btn:focus-visible::before,
+button[aria-label="Back to top"]:not(.top-btn):focus-visible::before,
+button.cert-arrow:focus-visible::before { opacity: 1; }
+.btn:focus-visible::after,
+button[aria-label="Back to top"]:not(.top-btn):focus-visible::after,
+button.cert-arrow:focus-visible::after { opacity: 1; }
+
+/* Pressed: the sheen goes out and the rim dims, so the glass looks pushed in */
+.btn:active::before,
+button[aria-label="Back to top"]:not(.top-btn):active::before,
+button.cert-arrow:active::before { opacity: .5; }
+.btn:active::after,
+button[aria-label="Back to top"]:not(.top-btn):active::after,
+button.cert-arrow:active::after { opacity: 0; transition-duration: .08s; }
+
+/* Keyboard focus: clearly visible ring + soft halo. The global :focus-visible rule in index.css squares
+   the corners (border-radius: 8px) and these controls are pills, so the radius is restored. */
+.btn:focus-visible,
+button[aria-label="Back to top"]:not(.top-btn):focus-visible,
+button.cert-arrow:focus-visible {
+  outline: 2px solid var(--lg-focus);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
+
+/* ───────── 4 · Primary button (.btn) ───────── */
+.btn:not(.btn-ghost) {
+  --lg-sh:
+    0 12px 30px -12px rgb(var(--accent) / .75),
+    0 2px 8px rgb(0 0 0 / .28),
+    inset 0 1px 0 rgb(255 255 255 / .6),
+    inset 0 -1px 0 rgb(255 255 255 / .14),
+    inset 0 0 18px rgb(255 255 255 / .08);
+  --lg-sh-hover:
+    0 16px 38px -12px rgb(var(--accent) / .95),
+    0 0 26px -4px rgb(var(--accent) / .55),
+    0 2px 8px rgb(0 0 0 / .28),
+    inset 0 1px 0 rgb(255 255 255 / .78),
+    inset 0 -1px 0 rgb(255 255 255 / .2),
+    inset 0 0 22px rgb(255 255 255 / .16);
+  --lg-sh-active:
+    0 4px 12px -6px rgb(var(--accent) / .6),
+    inset 0 2px 8px rgb(0 20 80 / .4),
+    inset 0 1px 0 rgb(255 255 255 / .22),
+    inset 0 0 14px rgb(255 255 255 / .04);
+  color: #fff;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .3) 0%, rgb(255 255 255 / .08) 42%, rgb(255 255 255 / 0) 50%, rgb(10 30 90 / .18) 100%),
+    radial-gradient(130% 230% at 0% 0%, rgb(170 210 255 / .32) 0%, rgb(125 180 255 / .1) 34%, transparent 62%),
+    var(--lg-primary-tint);
+  border-color: rgb(255 255 255 / .2);
+  box-shadow: var(--lg-sh);
+  text-shadow: 0 1px 1px rgb(0 30 110 / .35);
+  transition:
+    box-shadow var(--lg-base) var(--lg-ease),
+    border-color var(--lg-base) var(--lg-ease),
+    color var(--lg-fast) ease;
+}
+@media (hover: hover) {
+  .btn:not(.btn-ghost):hover { box-shadow: var(--lg-sh-hover); border-color: rgb(255 255 255 / .46); }
+}
+.btn:not(.btn-ghost):focus-visible { box-shadow: var(--lg-sh-hover), 0 0 0 6px var(--lg-focus-halo); }
+.btn:not(.btn-ghost):active { box-shadow: var(--lg-sh-active); transition-duration: .08s; }
+
+html[data-theme="light"] .btn:not(.btn-ghost) {
+  --lg-sh:
+    0 10px 26px -8px rgb(29 101 236 / .5),
+    0 2px 6px rgb(20 45 95 / .14),
+    inset 0 1px 0 rgb(255 255 255 / .6),
+    inset 0 -1px 0 rgb(255 255 255 / .16),
+    inset 0 0 16px rgb(255 255 255 / .08);
+  --lg-sh-hover:
+    0 14px 32px -8px rgb(29 101 236 / .65),
+    0 0 22px -4px rgb(59 130 246 / .5),
+    inset 0 1px 0 rgb(255 255 255 / .8),
+    inset 0 -1px 0 rgb(255 255 255 / .22),
+    inset 0 0 20px rgb(255 255 255 / .14);
+  --lg-sh-active:
+    0 4px 10px -4px rgb(29 101 236 / .5),
+    inset 0 2px 8px rgb(0 20 90 / .38),
+    inset 0 1px 0 rgb(255 255 255 / .25);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .24) 0%, rgb(255 255 255 / .06) 42%, rgb(255 255 255 / 0) 50%, rgb(10 30 90 / .16) 100%),
+    radial-gradient(130% 230% at 0% 0%, rgb(125 185 255 / .3) 0%, rgb(96 165 250 / .1) 34%, transparent 62%),
+    var(--lg-primary-tint);
+  border-color: rgb(255 255 255 / .42);
+  box-shadow: var(--lg-sh);
+  text-shadow: 0 1px 1px rgb(10 40 110 / .35);
+}
+@media (hover: hover) {
+  html[data-theme="light"] .btn:not(.btn-ghost):hover { box-shadow: var(--lg-sh-hover); border-color: rgb(255 255 255 / .6); }
+}
+html[data-theme="light"] .btn:not(.btn-ghost):focus-visible { box-shadow: var(--lg-sh-hover), 0 0 0 6px var(--lg-focus-halo); }
+html[data-theme="light"] .btn:not(.btn-ghost):active { box-shadow: var(--lg-sh-active); }
+
+
+/* ───────── 5 · Ghost button (.btn.btn-ghost, incl. the Theme / Share buttons in the header) ───────── */
+.btn.btn-ghost {
+  --lg-sh:
+    0 8px 22px -10px rgb(0 0 0 / .6),
+    inset 0 1px 0 rgb(255 255 255 / .42),
+    inset 0 -1px 0 rgb(255 255 255 / .08),
+    inset 0 0 14px rgb(255 255 255 / .05);
+  --lg-sh-hover:
+    0 12px 28px -10px rgb(0 0 0 / .65),
+    0 0 22px -6px rgb(var(--accent) / .5),
+    inset 0 1px 0 rgb(255 255 255 / .6),
+    inset 0 -1px 0 rgb(255 255 255 / .14),
+    inset 0 0 18px rgb(255 255 255 / .12);
+  --lg-sh-active:
+    0 3px 8px -4px rgb(0 0 0 / .55),
+    inset 0 2px 7px rgb(0 0 0 / .34),
+    inset 0 1px 0 rgb(255 255 255 / .18),
+    inset 0 0 12px rgb(255 255 255 / .03);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .22) 0%, rgb(255 255 255 / .06) 42%, rgb(255 255 255 / 0) 52%),
+    radial-gradient(130% 230% at 0% 0%, rgb(150 190 255 / .24) 0%, transparent 60%),
+    var(--lg-ghost-tint);
+  border-color: rgb(255 255 255 / .12);
+  box-shadow: var(--lg-sh);
+  transition:
+    box-shadow var(--lg-base) var(--lg-ease),
+    border-color var(--lg-base) var(--lg-ease),
+    color var(--lg-fast) ease;
+}
+@media (hover: hover) {
+  .btn.btn-ghost:hover { box-shadow: var(--lg-sh-hover); border-color: rgb(255 255 255 / .38); }
+}
+.btn.btn-ghost:focus-visible { box-shadow: var(--lg-sh-hover), 0 0 0 6px var(--lg-focus-halo); }
+.btn.btn-ghost:active { box-shadow: var(--lg-sh-active); transition-duration: .08s; }
+
+/* Light mode: index.css marks these properties !important, so the overrides need it too */
+html[data-theme="light"] .btn.btn-ghost {
+  --lg-sh:
+    0 6px 18px -8px rgb(20 45 95 / .24),
+    inset 0 1px 0 rgb(255 255 255 / .95),
+    inset 0 -1px 0 rgb(255 255 255 / .5),
+    inset 0 0 12px rgb(255 255 255 / .35);
+  --lg-sh-hover:
+    0 10px 24px -8px rgb(20 45 95 / .3),
+    0 0 20px -6px rgb(59 130 246 / .4),
+    inset 0 1px 0 rgb(255 255 255 / 1),
+    inset 0 -1px 0 rgb(255 255 255 / .6),
+    inset 0 0 16px rgb(255 255 255 / .5);
+  --lg-sh-active:
+    0 2px 6px -3px rgb(20 45 95 / .3),
+    inset 0 2px 6px rgb(20 45 95 / .2),
+    inset 0 1px 0 rgb(255 255 255 / .7);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .72) 0%, rgb(255 255 255 / .24) 46%, rgb(255 255 255 / 0) 54%),
+    radial-gradient(130% 230% at 0% 0%, rgb(120 170 255 / .26) 0%, transparent 60%),
+    var(--lg-ghost-tint) !important;
+  border-color: rgb(37 99 235 / .2) !important;
+  box-shadow: var(--lg-sh) !important;
+}
+@media (hover: hover) {
+  html[data-theme="light"] .btn.btn-ghost:hover {
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / .85) 0%, rgb(255 255 255 / .34) 46%, rgb(255 255 255 / .06) 54%),
+      radial-gradient(130% 230% at 0% 0%, rgb(120 170 255 / .32) 0%, transparent 60%),
+      rgb(255 255 255 / .62) !important;
+    border-color: rgb(37 99 235 / .34) !important;
+    box-shadow: var(--lg-sh-hover) !important;
+  }
+}
+html[data-theme="light"] .btn.btn-ghost:focus-visible { box-shadow: var(--lg-sh-hover), 0 0 0 6px var(--lg-focus-halo) !important; }
+html[data-theme="light"] .btn.btn-ghost:active { box-shadow: var(--lg-sh-active) !important; }
+
+
+/* ───────── 6 · Floating icon buttons ───────── */
+
+/* Mobile "Back to top" (the desktop one lives inside the nav capsule and is left alone) */
+button[aria-label="Back to top"]:not(.top-btn) {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .3) 0%, rgb(255 255 255 / .08) 45%, rgb(255 255 255 / 0) 52%),
+    radial-gradient(120% 120% at 0% 0%, rgb(150 190 255 / .3), transparent 60%),
+    rgb(30 38 62 / .52);
+  -webkit-backdrop-filter: blur(18px) saturate(200%) brightness(.8);
+  backdrop-filter: blur(18px) saturate(200%) brightness(.8);
+  border-color: rgb(255 255 255 / .26);
+  box-shadow:
+    0 10px 28px -8px rgb(0 0 0 / .55),
+    inset 0 1px 0 rgb(255 255 255 / .5),
+    inset 0 -1px 0 rgb(255 255 255 / .12),
+    inset 0 0 14px rgb(255 255 255 / .06);
+}
+button[aria-label="Back to top"]:not(.top-btn):active {
+  box-shadow: 0 3px 10px -4px rgb(0 0 0 / .5), inset 0 2px 7px rgb(0 0 0 / .34), inset 0 1px 0 rgb(255 255 255 / .18);
+}
+button[aria-label="Back to top"]:not(.top-btn):focus-visible {
+  box-shadow: 0 10px 28px -8px rgb(0 0 0 / .55), inset 0 1px 0 rgb(255 255 255 / .5), 0 0 0 6px var(--lg-focus-halo);
+}
+/* index.css sets the light-mode look of this button with !important */
+html[data-theme="light"] button[aria-label="Back to top"]:not(.top-btn) {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .8) 0%, rgb(255 255 255 / .28) 46%, rgb(255 255 255 / 0) 54%),
+    var(--lg-icon-tint) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  backdrop-filter: blur(18px) saturate(190%);
+  border-color: rgb(37 99 235 / .2) !important;
+  box-shadow: 0 8px 22px -8px rgb(20 45 95 / .3), inset 0 1px 0 rgb(255 255 255 / .95), inset 0 -1px 0 rgb(255 255 255 / .5) !important;
+}
+html[data-theme="light"] button[aria-label="Back to top"]:not(.top-btn):active {
+  box-shadow: 0 2px 8px -3px rgb(20 45 95 / .3), inset 0 2px 6px rgb(20 45 95 / .2), inset 0 1px 0 rgb(255 255 255 / .7) !important;
+}
+html[data-theme="light"] button[aria-label="Back to top"]:not(.top-btn):focus-visible {
+  box-shadow: 0 8px 22px -8px rgb(20 45 95 / .3), inset 0 1px 0 rgb(255 255 255 / .95), 0 0 0 6px var(--lg-focus-halo) !important;
+}
+
+/* Certificate carousel arrows. Projects.tsx injects its own <style> after this file, so the selectors
+   are one step more specific (button.cert-arrow). Their Tailwind scale / translate is left alone. */
+button.cert-arrow {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .28) 0%, rgb(255 255 255 / .06) 46%, rgb(255 255 255 / 0) 54%),
+    var(--lg-icon-tint);
+  -webkit-backdrop-filter: blur(14px) saturate(190%) brightness(.78);
+  backdrop-filter: blur(14px) saturate(190%) brightness(.78);
+  border-color: rgb(255 255 255 / .34);
+  box-shadow:
+    0 10px 26px -8px rgb(0 0 0 / .6),
+    inset 0 1px 0 rgb(255 255 255 / .5),
+    inset 0 -1px 0 rgb(255 255 255 / .1),
+    inset 0 0 14px rgb(255 255 255 / .06);
+}
+html[data-theme="light"] button.cert-arrow {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .85) 0%, rgb(255 255 255 / .3) 46%, rgb(255 255 255 / 0) 54%),
+    var(--lg-icon-tint);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  backdrop-filter: blur(14px) saturate(180%);
+  border-color: rgb(37 99 235 / .2);
+  box-shadow: 0 10px 26px -10px rgb(20 45 95 / .4), inset 0 1px 0 rgb(255 255 255 / .95), inset 0 -1px 0 rgb(255 255 255 / .5);
+}
+button.cert-arrow:active {
+  box-shadow: 0 3px 10px -4px rgb(0 0 0 / .5), inset 0 2px 7px rgb(0 0 0 / .32), inset 0 1px 0 rgb(255 255 255 / .2);
+}
+button.cert-arrow:focus-visible { box-shadow: 0 10px 26px -8px rgb(0 0 0 / .6), 0 0 0 6px var(--lg-focus-halo); }
+
+
+/* ───────── 6b · Project viewer controls ─────────
+   Close, "Show credential", the "Project 1 of 7" badge and the Prev / dots / Next bar are .glass.glass-pill elements.
+   .glass::before is the existing top-left corner glow (left untouched), so the rim goes on ::after and the light
+   sweep is one layer of the element's own background (their own transition-all animates it). They float over
+   scrolling content, so they use the navigation-bar recipe: strong tint + darkened backdrop keep labels readable.
+   IDs make these selectors win over index.css and the Tailwind utilities without !important. */
+#project-viewer-modal .pv-header button.glass-pill,
+#project-viewer-modal .pv-header > span.glass-pill,
+#project-viewer-modal .pv-cred a.glass-pill,
+#project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
+  background:
+    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .3) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(180deg, rgb(255 255 255 / .2) 0%, rgb(255 255 255 / .05) 42%, rgb(255 255 255 / 0) 52%),
+    radial-gradient(130% 230% at 0% 0%, rgb(150 190 255 / .2) 0%, transparent 60%),
+    var(--lg-nav-tint);
+  -webkit-backdrop-filter: blur(var(--lg-nav-blur)) saturate(var(--lg-nav-sat)) brightness(var(--lg-nav-bright));
+  backdrop-filter: blur(var(--lg-nav-blur)) saturate(var(--lg-nav-sat)) brightness(var(--lg-nav-bright));
+  border-color: rgb(255 255 255 / .22);
+  box-shadow:
+    0 10px 26px -10px rgb(0 0 0 / .6),
+    inset 0 1px 0 rgb(255 255 255 / .45),
+    inset 0 -1px 0 rgb(255 255 255 / .08),
+    inset 0 0 14px rgb(255 255 255 / .05);
+}
+html[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill,
+html[data-theme="light"] #project-viewer-modal .pv-header > span.glass-pill,
+html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill,
+html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
+  background:
+    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .9) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(180deg, rgb(255 255 255 / .85) 0%, rgb(255 255 255 / .3) 46%, rgb(255 255 255 / 0) 54%),
+    radial-gradient(130% 230% at 0% 0%, rgb(120 170 255 / .2) 0%, transparent 60%),
+    var(--lg-nav-tint);
+  border-color: rgb(37 99 235 / .22);
+  box-shadow:
+    0 8px 22px -8px rgb(20 45 95 / .26),
+    inset 0 1px 0 rgb(255 255 255 / .95),
+    inset 0 -1px 0 rgb(255 255 255 / .5);
+}
+
+/* Rim light, same 1px gradient ring as the buttons */
+#project-viewer-modal .pv-header button.glass-pill::after,
+#project-viewer-modal .pv-header > span.glass-pill::after,
+#project-viewer-modal .pv-cred a.glass-pill::after,
+#project-viewer-modal nav[aria-label="Viewer carousel navigation"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(140deg,
+    rgb(255 255 255 / .85) 0%, rgb(255 255 255 / .16) 26%, rgb(255 255 255 / 0) 50%,
+    rgb(255 255 255 / .18) 76%, rgb(255 255 255 / .6) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: .75;
+}
+
+/* Hover: the sweep crosses the pill and the edge lights up */
+@media (hover: hover) {
+  #project-viewer-modal .pv-header button.glass-pill:hover,
+  #project-viewer-modal .pv-cred a.glass-pill:hover {
+    background-position: 0% 0, 0 0, 0 0, 0 0;
+    border-color: rgb(255 255 255 / .42);
+    box-shadow:
+      0 14px 30px -10px rgb(0 0 0 / .65),
+      0 0 22px -6px rgb(var(--accent) / .5),
+      inset 0 1px 0 rgb(255 255 255 / .62),
+      inset 0 -1px 0 rgb(255 255 255 / .14),
+      inset 0 0 18px rgb(255 255 255 / .1);
+  }
+  html[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill:hover,
+  html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:hover {
+    background-position: 0% 0, 0 0, 0 0, 0 0;
+    border-color: rgb(37 99 235 / .36);
+    box-shadow:
+      0 12px 26px -8px rgb(20 45 95 / .3),
+      0 0 20px -6px rgb(59 130 246 / .4),
+      inset 0 1px 0 rgb(255 255 255 / 1),
+      inset 0 -1px 0 rgb(255 255 255 / .6),
+      inset 0 0 16px rgb(255 255 255 / .5);
+  }
+}
+
+/* Pressed: pushed in (no transform: these are [data-magnetic] and GSAP owns their movement) */
+#project-viewer-modal .pv-header button.glass-pill:active,
+#project-viewer-modal .pv-cred a.glass-pill:active {
+  box-shadow: 0 3px 8px -4px rgb(0 0 0 / .55), inset 0 2px 7px rgb(0 0 0 / .34), inset 0 1px 0 rgb(255 255 255 / .18);
+}
+html[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill:active,
+html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:active {
+  box-shadow: 0 2px 6px -3px rgb(20 45 95 / .3), inset 0 2px 6px rgb(20 45 95 / .2), inset 0 1px 0 rgb(255 255 255 / .7);
+}
+
+/* Keyboard focus (the global rule would square the pill corners to 8px) */
+#project-viewer-modal .pv-header button.glass-pill:focus-visible,
+#project-viewer-modal .pv-cred a.glass-pill:focus-visible {
+  outline: 2px solid var(--lg-focus);
+  outline-offset: 3px;
+  border-radius: 999px;
+  box-shadow: 0 10px 26px -10px rgb(0 0 0 / .6), inset 0 1px 0 rgb(255 255 255 / .45), 0 0 0 6px var(--lg-focus-halo);
+}
+html[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill:focus-visible,
+html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:focus-visible {
+  box-shadow: 0 8px 22px -8px rgb(20 45 95 / .26), inset 0 1px 0 rgb(255 255 255 / .95), 0 0 0 6px var(--lg-focus-halo);
+}
+
+/* Prev / Next: a glass bubble under the hovered button, like the navigation links */
+#project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button { position: relative; }
+#project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(255 255 255 / .2), rgb(255 255 255 / .05));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), inset 0 0 0 1px rgb(255 255 255 / .08);
+  opacity: 0;
+  transition: opacity var(--lg-fast) ease;
+}
+html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button::before {
+  background: linear-gradient(180deg, rgb(255 255 255 / .8), rgb(37 99 235 / .07));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 0 0 1px rgb(37 99 235 / .1);
+}
+@media (hover: hover) {
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button:not(:disabled):hover::before { opacity: 1; }
+}
+#project-viewer-modal nav[aria-label="Viewer carousel navigation"] button:focus-visible {
+  outline: 2px solid var(--lg-focus);
+  outline-offset: 1px;
+  border-radius: 999px;
+}
+#project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button:focus-visible::before { opacity: 1; }
+
+
+/* ───────── 7 · Gentle press compression (where it cannot fight GSAP) ───────── */
+@media (hover: none) and (any-hover: none) {
+  /* phones / tablets with no mouse: the custom cursor and magnetic pull never run */
+  .btn { transition-property: box-shadow, border-color, color, transform; }
+  .btn:active { transform: scale(.972); }
+}
+@media (hover: hover), (any-hover: hover) {
+  /* with a mouse: only buttons that GSAP does not drive */
+  .btn:not([data-magnetic]) { transition-property: box-shadow, border-color, color, transform; }
+  .btn:not([data-magnetic]):active { transform: scale(.975); }
+}
+/* The mobile Back-to-top is animated by GSAP through an inline transform, which a stylesheet cannot override
+   without !important, so it is pressed in with its inset shadow only (see section 6). */
+
+
+/* ───────── 8 · Fallbacks and preferences ───────── */
+
+/* No backdrop-filter support: more opaque tints so labels stay readable */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root {
+    --lg-nav-tint: rgb(30 36 58 / .95);
+    --lg-primary-tint: rgb(30 96 220 / .96);
+    --lg-ghost-tint: rgb(26 32 52 / .9);
+    --lg-icon-tint: rgb(14 20 40 / .85);
+  }
+  html[data-theme="light"] {
+    --lg-nav-tint: rgb(246 249 255 / .96);
+    --lg-primary-tint: rgb(20 78 200 / .97);
+    --lg-ghost-tint: rgb(250 252 255 / .94);
+    --lg-icon-tint: rgb(255 255 255 / .92);
+  }
+}
+
+/* Lite mode: no sweep, static sheen */
+html.lite-mode .btn::after,
+html.lite-mode button[aria-label="Back to top"]:not(.top-btn)::after,
+html.lite-mode button.cert-arrow::after { transition: none; background-position: 0% 0, 0 0; }
+
+/* Reduced motion: keep the look, drop the movement */
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .btn::before,
+  .btn::after,
+  button[aria-label="Back to top"]:not(.top-btn),
+  button[aria-label="Back to top"]:not(.top-btn)::before,
+  button[aria-label="Back to top"]:not(.top-btn)::after,
+  button.cert-arrow::before,
+  button.cert-arrow::after,
+  header nav[aria-label="Primary"] a::before,
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button::before {
+    transition-duration: 0s !important;
+  }
+  .btn:hover::after,
+  button[aria-label="Back to top"]:not(.top-btn):hover::after,
+  button.cert-arrow:hover::after { background-position: 100% 0, 0 0; }
+  /* viewer pills: the sweep stays parked (no movement), the hover look is still the brighter edge and shadow */
+  html #project-viewer-modal .pv-header button.glass-pill:hover,
+  html #project-viewer-modal .pv-cred a.glass-pill:hover,
+  html[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill:hover,
+  html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:hover { background-position: 100% 0, 0 0, 0 0, 0 0; }
+  .btn:active,
+  .btn:not([data-magnetic]):active { transform: none; }
+}
+
+/* Windows high-contrast / forced colours: let the system draw plain, visible edges */
+@media (forced-colors: active) {
+  .btn::before,
+  .btn::after,
+  button[aria-label="Back to top"]:not(.top-btn)::before,
+  button[aria-label="Back to top"]:not(.top-btn)::after,
+  button.cert-arrow::before,
+  button.cert-arrow::after,
+  header nav[aria-label="Primary"] a::before,
+  #project-viewer-modal .pv-header button.glass-pill::after,
+  #project-viewer-modal .pv-header > span.glass-pill::after,
+  #project-viewer-modal .pv-cred a.glass-pill::after,
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"]::after,
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button::before { display: none; }
+}
