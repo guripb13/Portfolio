@@ -87,7 +87,7 @@ export default function Timeline() {
                     isRight ? 'tl-dot-right' : 'tl-dot-left'
                   } absolute size-3.5 scale-75 rounded-full border border-white/40 bg-void top-1/2 -mt-[7px] z-10 transition-colors duration-300 before:absolute before:-inset-4 before:rounded-full before:content-['']`}
                 />
-                <GlassCard className={`tl-card p-6 md:p-8 md:max-lg:max-w-[21rem] md:max-lg:p-5 ${isRight ? '' : 'md:max-lg:ml-auto'}`}>
+                <GlassCard data-experience-card data-cursor-hide className={`tl-card p-6 md:p-8 md:max-lg:max-w-[21rem] md:max-lg:p-5 ${isRight ? '' : 'md:max-lg:ml-auto'}`}>
                   {/* hover glow: crisp orbiting border + soft halo */}
                   <span aria-hidden="true" className="tl-halo" />
                   <span aria-hidden="true" className="tl-ring" />

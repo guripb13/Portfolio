@@ -7,6 +7,8 @@ import { useLiteMode } from '../lib/liteMode'
 /* ───────── Tuning knobs ───────── */
 const OUTLINE = 'a, button, [role="button"], [data-magnetic]' // the ring becomes the BORDER of these
 const GROW = '[data-cursor]'   // big surfaces (cards): the ring just enlarges instead of wrapping them
+const COLLAPSE = '[data-cursor-hide], [data-experience-card]'
+const PRESERVE_CURSOR = '[data-cursor-preserve]'
 const PAD = 5                   // px gap between a button / link and the ring that wraps it
 const GRACE_MS = 150            // after leaving a target, the ring waits this long before returning to the pointer
 const BASE = 28                 // idle ring diameter (px)
@@ -69,7 +71,13 @@ html[data-theme="light"]{
 .pc-lens{
   position:fixed;left:0;top:0;z-index:89;width:36px;height:36px;margin:-18px 0 0 -18px;
   border-radius:50%;pointer-events:none;opacity:0;background:rgb(0 105 255 / .92);
-  mix-blend-mode:color;will-change:transform,opacity;transition:opacity .22s ease;
+  mix-blend-mode:color;will-change:transform,opacity;scale:1;transform-origin:center;
+  transition:opacity .22s ease,scale .42s cubic-bezier(.16,1,.3,1);
+}
+.pc-lens.is-collapsed{scale:0}
+.pc-ring.is-collapsed,.pc-dot.is-collapsed{scale:0}
+@media (prefers-reduced-motion:reduce){
+  .pc-lens,.pc-ring,.pc-dot{transition-duration:0s!important}
 }
 .pc-ring path{ fill: var(--pc-fill); stroke: var(--pc-line); stroke-width: 1; stroke-linejoin: round; transition: stroke .25s ease, fill .25s ease, stroke-width .25s ease; }
 .pc-ring.is-grow path{ stroke: var(--pc-line-strong); }
@@ -90,12 +98,12 @@ html.lite-mode .pc-lens, html.lite-mode .pc-ring, html.lite-mode .pc-dot{ displa
 const RING_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 90, pointerEvents: 'none', opacity: 0,
   width: 1, height: 1, overflow: 'visible', willChange: 'transform',
-  transition: 'opacity .22s ease',
+  transformOrigin: '0 0', transition: 'opacity .22s ease, scale .42s cubic-bezier(.16,1,.3,1)',
 }
 const DOT_STYLE: React.CSSProperties = {
   position: 'fixed', left: 0, top: 0, zIndex: 91, pointerEvents: 'none', opacity: 0,
   width: 5, height: 5, margin: '-2.5px 0 0 -2.5px', willChange: 'transform',
-  transition: 'opacity .22s ease',
+  transformOrigin: 'center', transition: 'opacity .22s ease, scale .42s cubic-bezier(.16,1,.3,1)',
 }
 const DOT_INNER_STYLE: React.CSSProperties = {
   display: 'block', width: '100%', height: '100%', borderRadius: '50%', background: 'var(--pc-dot, #fff)',
@@ -531,7 +539,12 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     // The system cursor is hidden only while the custom one is really on screen, so there is never a moment with no cursor at all
     const show = (on: boolean) => {
       shown = on
-      if (!on) lensTextActive = false
+      if (!on) {
+        lensTextActive = false
+        r.classList.remove('is-collapsed')
+        d.classList.remove('is-collapsed')
+        lens.current?.classList.remove('is-collapsed')
+      }
       if (lens.current) lens.current.style.opacity = on && lensTextActive ? '1' : '0'
       r.style.opacity = on ? '1' : '0'
       d.style.opacity = on ? '1' : '0'
@@ -664,6 +677,15 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
         setGrow(false)
         return
       }
+      const collapse = !!t?.closest(COLLAPSE) && !t?.closest(PRESERVE_CURSOR)
+      r.classList.toggle('is-collapsed', collapse)
+      d.classList.toggle('is-collapsed', collapse)
+      lens.current?.classList.toggle('is-collapsed', collapse)
+      if (collapse) {
+        if (locked) release()
+        setGrow(false)
+        return
+      }
       const el = t?.closest<HTMLElement>(OUTLINE) ?? null
       // Buttons / links are wrapped by the ring. Big cards ([data-cursor]) are skipped here and only make the ring grow.
       if (el && !el.matches(GROW)) {
@@ -678,6 +700,9 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     const onGlideStart = () => {
       isGliding = true
       release()
+      r.classList.remove('is-collapsed')
+      d.classList.remove('is-collapsed')
+      lens.current?.classList.remove('is-collapsed')
       if (magnet) { releaseMagnet(magnet); magnet = null }
       setGrow(false)
       r.classList.remove('is-grow')
@@ -906,7 +931,9 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       mqAny.removeEventListener('change', calcDesktop)
       root.removeEventListener('pointerleave', onLeaveDoc)
       root.classList.remove('has-cursor')
-      r.classList.remove('is-grow', 'is-locked', 'is-card-locked')
+      r.classList.remove('is-grow', 'is-locked', 'is-card-locked', 'is-collapsed')
+      d.classList.remove('is-collapsed')
+      lens.current?.classList.remove('is-collapsed')
       show(false)
       if (magnet) {
         releaseMagnet(magnet)

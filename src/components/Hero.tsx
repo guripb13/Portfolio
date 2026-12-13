@@ -127,6 +127,7 @@ export default function Hero({
       <div className="cursor-toggle-scroll absolute bottom-6 left-5 z-20 hidden sm:left-8 md:block lg:left-24">
         <button
           type="button"
+          data-cursor-hide
           aria-label={`Turn custom cursor ${customCursorEnabled ? 'off' : 'on'}`}
           aria-pressed={customCursorEnabled}
           title={`Custom cursor ${customCursorEnabled ? 'on' : 'off'}`}

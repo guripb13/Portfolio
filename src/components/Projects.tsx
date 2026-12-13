@@ -293,6 +293,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
               key={id}
               ref={(el) => { cardEls.current[id] = el }}
               data-card
+              data-cursor-hide
               onClick={onCardClick}
               data-cursor={Math.abs(id - active) <= 1 ? '' : undefined}
               aria-hidden={isCenter ? undefined : true}

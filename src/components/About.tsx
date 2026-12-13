@@ -298,7 +298,7 @@ export default function About() {
         <div className="about-grid">
 
           {/* Intro */}
-          <div data-step="intro" className={`${CARD} col-span-2 flex flex-col justify-between gap-5 lg:col-span-1 lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:gap-0`}>
+          <div data-step="intro" data-cursor-hide className={`${CARD} col-span-2 flex flex-col justify-between gap-5 lg:col-span-1 lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:gap-0`}>
             <div>
               <h2 className="ab-head text-[clamp(1.9rem,5.2svh,3.1rem)]"><Words text="A bit about me" /></h2>
               <p className="ab-line ab-summary mt-[clamp(0.5rem,1.6svh,1rem)] max-w-[44ch] text-[clamp(0.95rem,2.3svh,1.1rem)] leading-relaxed text-mist">{about.summary}</p>
@@ -309,7 +309,7 @@ export default function About() {
           </div>
 
           {/* Portrait */}
-          <GlassCard data-step="portrait" tilt className="ab-card relative col-span-2 aspect-[5/4] min-h-0 w-full min-w-0 overflow-hidden md:col-span-1 md:row-span-2 md:aspect-auto md:min-h-[21rem] lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:min-h-0">
+          <GlassCard data-step="portrait" data-cursor-hide tilt className="ab-card relative col-span-2 aspect-[5/4] min-h-0 w-full min-w-0 overflow-hidden md:col-span-1 md:row-span-2 md:aspect-auto md:min-h-[21rem] lg:col-start-2 lg:row-span-4 lg:row-start-1 lg:min-h-0">
             <div className="ab-photo absolute inset-2.5 overflow-hidden rounded-[1.1rem] bg-black/20 sm:inset-3">
               <img
                 src={resume.aboutPhoto}
@@ -325,6 +325,7 @@ export default function About() {
           {/* Stat 1: 4+ years serving the public at a CSC e-Governance centre */}
           <div
             data-step="stat-4"
+            data-cursor-hide
             className={`${CARD} col-span-1 flex min-h-[8.5rem] flex-col justify-between gap-3 md:col-start-2 lg:min-h-0 lg:gap-0 lg:col-start-3 lg:row-span-2 lg:row-start-1`}
           >
             <p aria-label={`${about.stats[0].value}${about.stats[0].suffix}`} className="ab-statnum font-display tabular-nums text-[clamp(2.5rem,7svh,5rem)] font-bold leading-none tracking-tight">
@@ -336,6 +337,7 @@ export default function About() {
           {/* Stat 2: 6 certifications and job simulations completed (comes immediately after 4+ years CSC) */}
           <a
             data-step="stat-6"
+            data-cursor-hide
             href="#work"
             data-cursor
             onClick={(e) => {
@@ -366,6 +368,7 @@ export default function About() {
             id="skills"
             data-step="skills"
             data-skills-section
+            data-cursor-hide
             className={`${CARD} col-span-2 flex flex-col lg:col-span-1 lg:col-start-1 lg:row-span-3 lg:row-start-4`}
           >
             <h3 className="ab-line ab-h3 font-display text-[clamp(1.1rem,2.6svh,1.4rem)]">What I work with</h3>
@@ -402,7 +405,7 @@ export default function About() {
           </div>
 
           {/* Languages */}
-          <div data-step="languages" className={`${CARD} col-span-2 flex flex-col gap-2 sm:col-span-1 lg:col-start-3 lg:row-span-2 lg:row-start-5 lg:gap-0`}>
+          <div data-step="languages" data-cursor-hide className={`${CARD} col-span-2 flex flex-col gap-2 sm:col-span-1 lg:col-start-3 lg:row-span-2 lg:row-start-5 lg:gap-0`}>
             <h3 className="ab-line ab-h3 font-display text-[clamp(1.1rem,2.6svh,1.4rem)]">Languages</h3>
             <ul className="ab-langs mt-2 flex flex-1 flex-col justify-around">
               {about.languages.map((l, i) => (
@@ -416,12 +419,12 @@ export default function About() {
         </div>
 
         {/* Current focus */}
-        <div data-step="focus" className="ab-card ab-focus glass mt-3 flex flex-col gap-4 p-5 sm:mt-4 sm:flex-row sm:items-center sm:justify-between lg:px-8 lg:py-[clamp(0.9rem,2.4svh,1.5rem)]">
+        <div data-step="focus" data-cursor-hide className="ab-card ab-focus glass mt-3 flex flex-col gap-4 p-5 sm:mt-4 sm:flex-row sm:items-center sm:justify-between lg:px-8 lg:py-[clamp(0.9rem,2.4svh,1.5rem)]">
           <div className="min-w-0">
             <h3 className="ab-line font-display text-[clamp(1.25rem,3.2svh,1.9rem)] leading-tight">{about.focus.title}</h3>
             <p className="ab-line mt-1 text-mist">{about.focus.line}</p>
           </div>
-          <a href="#work" data-magnetic onClick={goLearning} className="btn w-full shrink-0 justify-center sm:w-auto sm:self-auto">
+          <a href="#work" data-magnetic data-cursor-preserve onClick={goLearning} className="btn w-full shrink-0 justify-center sm:w-auto sm:self-auto">
             {about.focus.cta}
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
           </a>

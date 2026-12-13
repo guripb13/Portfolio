@@ -26,6 +26,7 @@ export default function ThemeToggle({ className = '', compact = false }: ThemeTo
       aria-pressed={!isDark}
       data-magnetic
       data-theme-toggle
+      data-cursor-hide
       onClick={toggleTheme}
       className={`hero-fade btn btn-ghost pointer-events-auto backdrop-blur-md items-center gap-2 border border-white/15 hover:border-white/30 ${className}`}
     >

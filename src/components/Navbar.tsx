@@ -1476,6 +1476,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
                 <div ref={bodyRef} className="relative p-[1.5px]">
                   <nav
                     aria-label="Primary"
+                    data-cursor-hide
                     className="relative flex items-center gap-1 p-1.5 text-sm rounded-full overflow-hidden border border-transparent"
                     style={{ touchAction: 'pan-y' }}
                     onPointerDown={handleNavPointerDown}
