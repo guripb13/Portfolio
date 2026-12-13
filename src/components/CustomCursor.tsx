@@ -75,9 +75,10 @@ html[data-theme="light"]{
   transition:opacity .22s ease,scale .42s cubic-bezier(.16,1,.3,1);
 }
 .pc-lens.is-collapsed{scale:0}
-.pc-ring.is-collapsed,.pc-dot.is-collapsed{scale:0}
+.pc-ring.is-collapsed{scale:0}
+.pc-dot.is-collapsed .pc-dot-i{scale:0}
 @media (prefers-reduced-motion:reduce){
-  .pc-lens,.pc-ring,.pc-dot{transition-duration:0s!important}
+  .pc-lens,.pc-ring,.pc-dot,.pc-dot-i{transition-duration:0s!important}
 }
 .pc-ring path{ fill: var(--pc-fill); stroke: var(--pc-line); stroke-width: 1; stroke-linejoin: round; transition: stroke .25s ease, fill .25s ease, stroke-width .25s ease; }
 .pc-ring.is-grow path{ stroke: var(--pc-line-strong); }
