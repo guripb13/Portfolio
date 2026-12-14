@@ -13,6 +13,16 @@ const links = [
   { id: 'contact', label: 'Contact' },
 ]
 
+// Page order, top to bottom (must match the order of the sections in App.tsx).
+const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
+
+/**
+ * Transition style of the full-screen veil while the page glides to a section:
+ *  - 'blur'  : the original strong blur, used when moving to a neighbouring section (About ↔ Work ↔ Experience ↔ Contact)
+ *  - 'glass' : a soft, subtle frosted-glass veil (light blur + faint tint + gentle sheen), used when a section is skipped
+ */
+type VeilMode = 'blur' | 'glass'
+
 interface NavbarProps {
   isHidden?: boolean
 }
@@ -116,7 +126,10 @@ const NAV_FIX_CSS = `
 .gemini-aura-ambient { filter: blur(16px); }
 `
 
-/** Floating glass pill navigation. Clicking a link blurs the whole screen while it glides to the section. */
+/**
+ * Floating glass pill navigation. Clicking a link glides to the section under a full-screen veil:
+ * the strong blur for a neighbouring section, a soft frosted-glass veil when a section is skipped.
+ */
 export default function Navbar({ isHidden = false }: NavbarProps) {
   const lenis = useLenis()
   const entrance = useRef<HTMLDivElement>(null)
@@ -540,8 +553,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     }, durationMs)
   }, [])
 
-    // Applies blur (and a dark tint in dark mode only) to the fixed backdrop veil during glides
-  const applyVeil = useCallback((progress: number, maxBlurPx: number) => {
+    // Applies the fixed backdrop veil during glides.
+    // 'blur' (neighbouring sections): blur, plus a dark tint in dark mode only.
+    // 'glass' (a section is skipped): a lighter blur with a faint frosted tint and a soft inner sheen.
+  const applyVeil = useCallback((progress: number, maxBlurPx: number, mode: VeilMode = 'blur') => {
     if (!veil.current) return
     const style = veil.current.style as CSSStyleDeclaration & { webkitBackdropFilter?: string }
     if (progress <= 0.001) {
@@ -551,6 +566,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       style.backdropFilter = 'none'
       if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = 'none'
       style.backgroundColor = 'transparent'
+      style.boxShadow = 'none'
       style.opacity = '0'
       return
     }
@@ -558,17 +574,30 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     // 0.25px steps: fewer expensive full-screen blur updates, no visible difference
     const blurPx = Math.round(progress * maxBlurPx * 4) / 4
     const isLight = document.documentElement.getAttribute('data-theme') === 'light'
-    // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
-    const tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 30) / 100).toFixed(2)})`
-    const key = `${blurPx}|${tint}`
+
+    let filterVal: string
+    let tint: string
+    let sheen: string
+    if (mode === 'glass') {
+      const p = Math.round(progress * 100) / 100
+      filterVal = `blur(${blurPx}px) saturate(${(1 + p * 0.3).toFixed(2)})`
+      tint = `rgba(255, 255, 255, ${(p * (isLight ? 0.14 : 0.05)).toFixed(3)})`
+      sheen = `inset 0 0 140px rgba(255, 255, 255, ${(p * (isLight ? 0.16 : 0.08)).toFixed(3)})`
+    } else {
+      filterVal = `blur(${blurPx}px)`
+      // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
+      tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 30) / 100).toFixed(2)})`
+      sheen = 'none'
+    }
+    const key = `${mode}|${filterVal}|${tint}|${sheen}`
     if (lastVeil.current === key) return
     lastVeil.current = key
 
-    const filterVal = `blur(${blurPx}px)`
     document.documentElement.style.setProperty('--cursor-toggle-glide-blur', `${blurPx}px`)
     style.backdropFilter = filterVal
     if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = filterVal
     style.backgroundColor = tint
+    style.boxShadow = sheen
     style.opacity = '1'
   }, [])
 
@@ -975,6 +1004,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const el = document.getElementById(id)
     if (!el) return
 
+    // Where we are leaving from (read BEFORE the highlight moves to the destination)
+    const fromIdx = SECTION_ORDER.indexOf(activeRef.current || 'top')
+    const toIdx = SECTION_ORDER.indexOf(id)
+
     const shown = id === 'top' ? '' : id
     pinnedRef.current = shown // the clicked section stays highlighted until the person scrolls
     setActive(shown)
@@ -1007,9 +1040,15 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const vh = window.innerHeight || 800
     const screenHops = distance / vh
 
-    // Far jumps get a longer scroll and a stronger blur. Short hops get less.
+    // Neighbouring section (About ↔ Work ↔ Experience ↔ Contact): the original full-screen blur.
+    // One or more sections in between: a soft, subtle frosted-glass veil instead. Unknown section: keep the original blur.
+    const skipsSection = fromIdx !== -1 && toIdx !== -1 && Math.abs(toIdx - fromIdx) > 1
+    const mode: VeilMode = skipsSection ? 'glass' : 'blur'
+
+    // Far jumps get a longer scroll and a stronger veil. Short hops get less.
     const duration = clamp(0.7 + screenHops * 0.20, MIN_DURATION, MAX_DURATION)
-    const maxBlur = clamp(6 + screenHops * 3.5, 6, 18)
+    const maxBlur = mode === 'glass' ? clamp(2.5 + screenHops * 0.5, 3, 5) : clamp(6 + screenHops * 3.5, 6, 18)
+    const fade = mode === 'glass' ? 0.45 : 0.35 // the glass veil eases in and out a little slower
 
     lockSpy((duration + 0.25) * 1000)
 
@@ -1026,10 +1065,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const progress = clamp(elapsed / duration, 0, 1)
       scrollTo(startY + (targetY - startY) * easeInOutCubic(progress))
 
-      // The blur fades in quickly (~0.35s) and fades out when the scroll lands.
-      const fadeIn = clamp(elapsed / 0.35, 0, 1)
-      const fadeOut = clamp((duration - elapsed) / 0.35, 0, 1)
-      applyVeil(easeInOutCubic(Math.min(fadeIn, fadeOut)), maxBlur)
+      // The veil fades in quickly (~0.35s, 0.45s for glass) and fades out when the scroll lands.
+      const fadeIn = clamp(elapsed / fade, 0, 1)
+      const fadeOut = clamp((duration - elapsed) / fade, 0, 1)
+      applyVeil(easeInOutCubic(Math.min(fadeIn, fadeOut)), maxBlur, mode)
 
       if (progress >= 1) {
         gsap.ticker.remove(step)
