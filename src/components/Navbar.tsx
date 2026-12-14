@@ -19,7 +19,7 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
 /**
  * Transition style of the full-screen veil while the page glides to a section:
  *  - 'blur'  : the original strong blur, used when moving to a neighbouring section (About ↔ Work ↔ Experience ↔ Contact)
- *  - 'glass' : a soft, subtle frosted-glass veil (light blur + faint tint + gentle sheen), used when a section is skipped
+ *  - 'glass' : a soft frosted-glass veil (barely any blur, a light wash + gentle edge glow), used when a section is skipped
  */
 type VeilMode = 'blur' | 'glass'
 
@@ -580,9 +580,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     let sheen: string
     if (mode === 'glass') {
       const p = Math.round(progress * 100) / 100
-      filterVal = `blur(${blurPx}px) saturate(${(1 + p * 0.3).toFixed(2)})`
-      tint = `rgba(255, 255, 255, ${(p * (isLight ? 0.14 : 0.05)).toFixed(3)})`
-      sheen = `inset 0 0 140px rgba(255, 255, 255, ${(p * (isLight ? 0.16 : 0.08)).toFixed(3)})`
+      // Frosted glass, not defocus: at most ~1.5px of blur (the text stays readable), the look comes from a light wash,
+      // a touch more colour and a soft glow around the edges of the screen.
+      filterVal = `blur(${blurPx}px) saturate(${(1 + p * 0.25).toFixed(2)}) brightness(${(1 + p * (isLight ? 0.02 : 0.05)).toFixed(3)})`
+      tint = `rgba(255, 255, 255, ${(p * (isLight ? 0.2 : 0.09)).toFixed(3)})`
+      sheen = `inset 0 0 220px rgba(255, 255, 255, ${(p * (isLight ? 0.3 : 0.16)).toFixed(3)})`
     } else {
       filterVal = `blur(${blurPx}px)`
       // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
@@ -1047,7 +1049,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
     // Far jumps get a longer scroll and a stronger veil. Short hops get less.
     const duration = clamp(0.7 + screenHops * 0.20, MIN_DURATION, MAX_DURATION)
-    const maxBlur = mode === 'glass' ? clamp(2.5 + screenHops * 0.5, 3, 5) : clamp(6 + screenHops * 3.5, 6, 18)
+    const maxBlur = mode === 'glass' ? clamp(0.8 + screenHops * 0.15, 1, 1.5) : clamp(6 + screenHops * 3.5, 6, 18)
     const fade = mode === 'glass' ? 0.45 : 0.35 // the glass veil eases in and out a little slower
 
     lockSpy((duration + 0.25) * 1000)
