@@ -24,8 +24,8 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
 type VeilMode = 'blur' | 'glass'
 
 // Glass morph (jump that skips a section): total time in seconds and the blur at its peak, in px
-const GLASS_MORPH_DURATION = 0.75
-const GLASS_MORPH_BLUR = 5
+const GLASS_MORPH_DURATION = 0.9
+const GLASS_MORPH_BLUR = 3.5
 
 interface NavbarProps {
   isHidden?: boolean
@@ -33,10 +33,12 @@ interface NavbarProps {
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+// Gentler than cubic: used for the veils so they fade in and out without a visible start or stop
+const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2
 
 // Minimum and maximum scroll time in seconds.
-const MIN_DURATION = 0.8
-const MAX_DURATION = 1.8
+const MIN_DURATION = 0.95
+const MAX_DURATION = 1.9
 
 const NAV_REACH = 90
 const BORDER = 1.5
@@ -575,8 +577,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    // 0.25px steps: fewer expensive full-screen blur updates, no visible difference
-    const blurPx = Math.round(progress * maxBlurPx * 4) / 4
+    // 0.1px steps: fine enough that the blur never visibly steps, still far fewer updates than every frame
+    const blurPx = Math.round(progress * maxBlurPx * 10) / 10
     const isLight = document.documentElement.getAttribute('data-theme') === 'light'
 
     let filterVal: string
@@ -592,7 +594,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     } else {
       filterVal = `blur(${blurPx}px)`
       // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
-      tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 30) / 100).toFixed(2)})`
+      tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 10) / 100).toFixed(2)})`
       sheen = 'none'
     }
     const key = `${mode}|${filterVal}|${tint}|${sheen}`
@@ -1054,9 +1056,9 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     // Neighbouring hops: far jumps get a longer scroll and a stronger blur, short hops get less.
     // Skipped section ('glass'): NO scrolling at all. The glass fades in, the page switches to the destination while it is
     // covered, and the glass fades away: a morph instead of a translation. Fixed, short duration.
-    const duration = mode === 'glass' ? GLASS_MORPH_DURATION : clamp(0.7 + screenHops * 0.20, MIN_DURATION, MAX_DURATION)
-    const maxBlur = mode === 'glass' ? GLASS_MORPH_BLUR : clamp(6 + screenHops * 3.5, 6, 18)
-    const fade = 0.35
+    const duration = mode === 'glass' ? GLASS_MORPH_DURATION : clamp(0.85 + screenHops * 0.22, MIN_DURATION, MAX_DURATION)
+    const maxBlur = mode === 'glass' ? GLASS_MORPH_BLUR : clamp(1.5 + screenHops * 0.8, 2, 4.5)
+    const fade = 0.5 // soft, slow fade in and out of the (now light) blur
     let switched = false // glass mode: has the page already cut to the destination?
 
     lockSpy((duration + 0.25) * 1000)
@@ -1074,23 +1076,23 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const progress = clamp(elapsed / duration, 0, 1)
 
       if (mode === 'glass') {
-        // Morph: veil in (0 → 40%), hold while the page cuts to the destination (40 → 55%), veil out (55 → 100%)
-        if (!switched && progress >= 0.45) {
+        // Morph: veil in (0 → 40%), hold while the page cuts to the destination (40 → 58%), veil out (58 → 100%)
+        if (!switched && progress >= 0.49) {
           switched = true
           scrollTo(targetY)
         }
         const level =
-          progress < 0.4 ? easeInOutCubic(progress / 0.4)
-          : progress < 0.55 ? 1
-          : easeInOutCubic(1 - (progress - 0.55) / 0.45)
+          progress < 0.4 ? easeInOutSine(progress / 0.4)
+          : progress < 0.58 ? 1
+          : easeInOutSine(1 - (progress - 0.58) / 0.42)
         applyVeil(level, maxBlur, mode)
       } else {
         scrollTo(startY + (targetY - startY) * easeInOutCubic(progress))
 
-        // The blur fades in quickly (~0.35s) and fades out when the scroll lands.
+        // The blur fades in softly (~0.5s) and fades out when the scroll lands.
         const fadeIn = clamp(elapsed / fade, 0, 1)
         const fadeOut = clamp((duration - elapsed) / fade, 0, 1)
-        applyVeil(easeInOutCubic(Math.min(fadeIn, fadeOut)), maxBlur, mode)
+        applyVeil(easeInOutSine(Math.min(fadeIn, fadeOut)), maxBlur, mode)
       }
 
       if (progress >= 1) {
