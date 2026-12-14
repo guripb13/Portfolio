@@ -14,14 +14,14 @@ const R = 44              // progress ring radius
 const RING_W = 8          // ring thickness
 const FAR = 150           // distance the blobs start from (entry)
 const CORE = 8            // radius where matter is swallowed (exit)
-const ORBIT = 68          // radius the blobs flow around the glass disc
+const ORBIT = 58          // orbit radius = rim of the glass disc, so planets and tails ride on that circle
 const BREATHE = 0         // how far each blob drifts in/out while loading. 0 = steady circular orbit, so nothing swings toward or away from the centre (try 3-5 to bring the sway back)
-const BLOB_R = 7.5        // resting blob radius (circle state)
+const BLOB_R = 6          // resting blob radius (circle state)
 const ARC = 36            // arc length of a stretched capsule / of the slim line
 const TILT = 0            // max tilt of a capsule while loading, in degrees. 0 = the tail always trails straight behind along the orbit, never swings toward the centre
 const SPEED = 0.95        // orbit speed, radians per second
 const PHASE_SPREAD = 0.35 // small offset between blobs; keep low so all four morph together
-const FLOW_CAPSULES = true // false = blobs stay plain circles while loading (no capsule morph at all)
+const FLOW_CAPSULES = false // false = blobs stay plain circles while loading (no capsule morph at all)
 
 /* entry */
 const ENTRY_SECONDS = 1.3 // time for one blob to fly in from far away and settle into orbit
@@ -59,11 +59,11 @@ const GRADS: Array<[string, string, string]> = [
 /* ───────── One-piece ball: round front + body + pointed tail = ONE path, ONE gradient ─────────
    There is no separate circle and no separate tail layer any more, so nothing can overlap.
    The ball itself is the motion: the faster it moves, the longer its own tail gets. */
-const TAIL_TIME = 0.25    // seconds of travelled path the tail covers (the "shutter time"); longer = longer tail
-const TAIL_MAX_LEN = 40   // cap (viewBox units) so the fast exit spin never draws a full ring
+const TAIL_TIME = 0.9     // seconds of travelled path the tail covers (the "shutter time"); longer = longer tail
+const TAIL_MAX_LEN = 52   // cap (viewBox units) so the fast exit spin never draws a full ring
 const TAIL_TAPER = 1.15   // shape of the point: 1 = straight cone, higher = sharper needle-like point
 const TAIL_V0 = 6         // speed (units/s) where the tail starts to grow...
-const TAIL_V1 = 70        // ...and where it is fully formed
+const TAIL_V1 = 40        // ...and where it is fully formed
 const TAIL_STEPS = IS_LITE ? 12 : 22 // points along the tail (more = smoother curve)
 const BODY_STEPS = IS_LITE ? 5 : 10  // points along the rounded body
 const DOTS = [{}, {}, {}, {}] // one per blob; colours live in GRADS
@@ -241,7 +241,7 @@ export default function Loader({ onReady, onExited }: Props) {
         const vx = o.vr * Math.sin(o.th) + o.rho * o.wi * Math.cos(o.th)
         const vy = -o.vr * Math.cos(o.th) + o.rho * o.wi * Math.sin(o.th)
         const speed = Math.hypot(vx, vy)
-        const D = Math.min(TAIL_TIME * speed, TAIL_MAX_LEN) * smooth(clamp01((speed - TAIL_V0) / TAIL_V1))
+        const D = Math.min(speed * clamp(S.intro - i * STAGGER, 0, TAIL_TIME), TAIL_MAX_LEN, rho) * smooth(clamp01((speed - TAIL_V0) / TAIL_V1))
         const span = D + hw                                  // tail length incl. the round end when there is no tail yet
         const m = smooth(clamp01(D / (hw * 3 + 0.001)))      // 0 = round rear end, 1 = long pointed tail
 
@@ -383,9 +383,9 @@ export default function Loader({ onReady, onExited }: Props) {
           o.E += (phaseSpin * pull - 1) * S.speed * dt
         }
 
-        const th = A + o.E + (i * Math.PI) / 2 + Math.sin(T * 0.8 + i * 2) * 0.18 * (1 - approach) + swirl
+        const th = A + o.E + (i * Math.PI) / 2 + swirl
 
-        const r = BLOB_R * grow * (1 + 0.1 * breathe * (1 - approach))
+        const r = BLOB_R * grow
         const full = 2 * r * (1 - 0.18 * sFlow * (1 - approach))
         const melt = 1 - smooth(clamp01((q - P_HOLD_END) / ((1 - P_HOLD_END) * 0.85)))
         const h = Math.max(lerp(full, Math.min(SLIM_W, full), thin) * melt, 0)
@@ -627,7 +627,8 @@ export default function Loader({ onReady, onExited }: Props) {
             className="absolute rounded-full will-change-transform"
             style={{
               zIndex: 0,
-              inset: '21%',
+              inset: `${(100 - ORBIT) / 2}%`,
+              border: '1px solid rgba(128,150,200,.32)', // the orbit line
               background:
                 'linear-gradient(145deg, rgba(255,255,255,.18) 0%, rgba(255,255,255,.05) 45%, rgba(255,255,255,.09) 100%)',
               backdropFilter: IS_LITE ? 'blur(8px)' : 'blur(14px) saturate(170%)',
@@ -650,7 +651,7 @@ export default function Loader({ onReady, onExited }: Props) {
               cx={CX} cy={CX} r={R}
               fill="none"
               strokeWidth={RING_W}
-              style={{ stroke: 'rgba(255,255,255,.12)', opacity: 0 }}
+              style={{ stroke: 'rgba(128,150,200,.22)' }}
             />
 
             <circle
