@@ -3,6 +3,9 @@ import { gsap, ScrollTrigger, useGSAP } from '../lib/gsap'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
 
+/** Phones and touch-only screens. Everything marked 'mobile only' below is OFF on desktop (mouse + wide window). */
+const MOBILE_MQ = '(max-width: 767px), (hover: none) and (pointer: coarse)'
+
 /** Vertical timeline whose gradient line draws itself with scroll; each milestone pops in. */
 export default function Timeline() {
   const root = useRef<HTMLElement>(null)
@@ -57,27 +60,42 @@ export default function Timeline() {
     return () => mm.revert()
   }, { scope: root })
 
-  // The comet on each card orbits through an animated custom property, which the browser runs on the main thread
-  // (style recalculation every frame) even while the ring is invisible. It only matters while the card is on screen,
-  // so it is paused when the card is outside the viewport. On screen nothing changes.
+  // MOBILE ONLY. The comet on each card orbits through an animated custom property, which the browser runs on the main
+  // thread (style recalculation every frame) even while the ring is invisible. On phones it is paused while the card is
+  // outside the viewport. On screen nothing changes, and on desktop this does nothing at all.
   useEffect(() => {
     const host = root.current
     if (!host || typeof IntersectionObserver === 'undefined') return
-    const rings = (card: Element) => card.querySelectorAll<HTMLElement>('.tl-ring, .tl-halo')
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          const state = e.isIntersecting ? '' : 'paused'
-          rings(e.target).forEach((n) => { n.style.animationPlayState = state })
-        }
-      },
-      { rootMargin: '200px 0px' },
-    )
+    const mq = window.matchMedia(MOBILE_MQ)
     const cards = host.querySelectorAll('.tl-card')
-    cards.forEach((c) => io.observe(c))
-    return () => {
-      io.disconnect()
+    const rings = (card: Element) => card.querySelectorAll<HTMLElement>('.tl-ring, .tl-halo')
+    let io: IntersectionObserver | null = null
+
+    const stop = () => {
+      io?.disconnect()
+      io = null
       cards.forEach((c) => rings(c).forEach((n) => { n.style.animationPlayState = '' }))
+    }
+    const start = () => {
+      if (io) return
+      io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            const state = e.isIntersecting ? '' : 'paused'
+            rings(e.target).forEach((n) => { n.style.animationPlayState = state })
+          }
+        },
+        { rootMargin: '200px 0px' },
+      )
+      cards.forEach((c) => io!.observe(c))
+    }
+    const sync = () => (mq.matches ? start() : stop())
+
+    sync()
+    mq.addEventListener('change', sync)
+    return () => {
+      mq.removeEventListener('change', sync)
+      stop()
     }
   }, [])
 

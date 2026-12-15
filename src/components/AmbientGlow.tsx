@@ -50,17 +50,18 @@ const GLOWS = [
   },
 ]
 
+/** Phones and touch-only screens. The throttle below is OFF on desktop (mouse + wide window), whatever the hardware. */
+const MOBILE_MQ = '(max-width: 767px), (hover: none) and (pointer: coarse)'
+
 /**
- * How often the orbit is redrawn (seconds between updates, 0 = every frame).
- * The glows drift at most ~20px per second, so on phones, tablets and weaker devices a redraw 30 (or 20) times a second
- * moves them by about 1px between redraws: not visible, but the ~30 glass layers above this one have to re-blur
- * far less often. Desktops with a fine pointer keep every frame.
+ * MOBILE ONLY: how often the orbit is redrawn (seconds between updates). 0 = every frame, which is what desktop always does.
+ * The glows drift at most ~20px per second, so on a phone a redraw 30 (or, on a low-end phone, 20) times a second moves
+ * them by about 1px between redraws: not visible, but the ~30 glass layers above this one have to re-blur far less often.
  */
-function orbitInterval(): number {
+function orbitInterval(mobile: boolean): number {
+  if (!mobile) return 0
   const nav = navigator as Navigator & { deviceMemory?: number }
-  const touch = window.matchMedia('(pointer: coarse), (max-width: 767px)').matches
   const weak = (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4
-  if (!touch && !weak) return 0
   return weak ? 1 / 20 : 1 / 30
 }
 
@@ -75,16 +76,21 @@ export default function AmbientGlow() {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const glowEls = glowRefs.current
 
-    // Viewport size is measured on resize, not on every frame
-    let w = window.innerWidth
-    let h = window.innerHeight
+    // MOBILE ONLY: the viewport size is cached (measured on resize) and the orbit is redrawn less often.
+    // On desktop `interval` is 0, so the size is read live and the orbit is drawn every frame, exactly as before.
+    const mobileMq = window.matchMedia(MOBILE_MQ)
+    let interval = orbitInterval(mobileMq.matches)
+    const onMq = () => { interval = orbitInterval(mobileMq.matches) }
+    mobileMq.addEventListener('change', onMq)
+
+    let cw = window.innerWidth
+    let ch = window.innerHeight
     const measure = () => {
-      w = window.innerWidth
-      h = window.innerHeight
+      cw = window.innerWidth
+      ch = window.innerHeight
     }
     window.addEventListener('resize', measure, { passive: true })
 
-    const interval = orbitInterval()
     let lastDraw = -Infinity
 
     // Orbit loop driven by GSAP ticker
@@ -92,6 +98,8 @@ export default function AmbientGlow() {
       // 0.9: keeps an even rhythm when frame times jitter
       if (interval && time - lastDraw < interval * 0.9) return
       lastDraw = time
+      const w = interval ? cw : window.innerWidth
+      const h = interval ? ch : window.innerHeight
       const cx = w * 0.5
       const cy = h * 0.5
       const longSide = Math.max(w, h)
@@ -175,6 +183,7 @@ export default function AmbientGlow() {
     }
 
     return () => {
+      mobileMq.removeEventListener('change', onMq)
       window.removeEventListener('resize', measure)
       if (!reduced) {
         gsap.ticker.remove(updateOrbit)

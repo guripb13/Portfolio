@@ -21,6 +21,9 @@ interface Props {
   bold?: boolean
 }
 
+/** Phones and touch-only screens. The idle shortcut in tick() is OFF on desktop (mouse + wide window). */
+const MOBILE_MQ = '(max-width: 767px), (hover: none) and (pointer: coarse)'
+
 const FONT_FAMILY = '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif'
 const WEIGHT = 800
 const MIN_FIT_SIZE = 13 // never shrink the fitted headline below this (px)
@@ -49,7 +52,9 @@ export default function ScatterHeading({ text, className = '', mobileMaxLines, s
     let W = 0, H = 0, R = 120, rad = 2
     let snapGrid = true // snap resting dots to the pixel grid (only when the grid is a clean number)
     let raf = 0, last = 0, alive = true, visible = true, awake = true, lastW = 0
-    // Set whenever the pointer moved or the page scrolled/resized: only then can "near the pointer" have changed
+    // MOBILE ONLY idle shortcut. `dirty` is set whenever the pointer moved or the page scrolled/resized: only then can
+    // "near the pointer" have changed. On desktop the shortcut is never taken, so tick() behaves exactly as it always did.
+    const mobileMq = window.matchMedia(MOBILE_MQ)
     let dirty = true
     const ptr = { x: -9999, y: -9999 }
     const markDirty = () => { dirty = true }
@@ -207,8 +212,8 @@ export default function ScatterHeading({ text, className = '', mobileMaxLines, s
       const s = Math.min((now - last) / 16.67 || 1, 2.5)
       last = now
 
-      // Asleep and nothing moved: skip the layout read (getBoundingClientRect) entirely
-      if (!awake && !dirty) return
+      // Mobile only: asleep and nothing moved, so skip the layout read (getBoundingClientRect) entirely
+      if (mobileMq.matches && !awake && !dirty) return
       dirty = false
 
       const r = cv.getBoundingClientRect()
