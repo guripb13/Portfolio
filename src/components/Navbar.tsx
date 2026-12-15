@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLenis } from 'lenis/react'
-import { gsap, useGSAP } from '../lib/gsap'
+import { gsap, ScrollTrigger, useGSAP } from '../lib/gsap'
 import { throttle } from '../lib/perf'
 import ThemeToggle from './ThemeToggle'
 
@@ -19,13 +19,23 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
 /**
  * Transition style of the full-screen veil while the page glides to a section:
  *  - 'blur'  : the original strong blur, used when moving to a neighbouring section (About ↔ Work ↔ Experience ↔ Contact)
- *  - 'glass' : a soft frosted-glass veil (barely any blur, a light wash + gentle edge glow), used when a section is skipped
+ *  - 'glass' : fallback for a skipped section on browsers without View Transitions: a touch of blur and a fade through
+ *              the page's own background colour (never white on the dark theme)
+ *
+ * When a section is skipped and the browser supports View Transitions, the page does NOT use the veil at all: the browser
+ * snapshots the current view, cuts to the destination and cross-dissolves the two real views (see MORPH_* below).
  */
 type VeilMode = 'blur' | 'glass'
 
-// Glass morph (jump that skips a section): total time in seconds and the blur at its peak, in px
+// Fallback morph (jump that skips a section, no View Transitions): total time in seconds and the blur at its peak, in px
 const GLASS_MORPH_DURATION = 0.9
-const GLASS_MORPH_BLUR = 3.5
+const GLASS_MORPH_BLUR = 2.5
+
+// Real morph (View Transitions): the source view dissolves into the destination view.
+const MORPH_MS = 1000
+const MORPH_BLUR_DESKTOP = 6
+const MORPH_BLUR_MOBILE = 4
+const canViewTransition = () => typeof (document as Document & { startViewTransition?: unknown }).startViewTransition === 'function'
 
 interface NavbarProps {
   isHidden?: boolean
@@ -174,6 +184,42 @@ const NAV_FIX_CSS = `
 }
 .group\\/nav:hover .gemini-conic-stream { animation-duration: 14s; }
 .gemini-aura-ambient { filter: blur(16px); }
+
+/* Section morph (View Transitions): the old view and the new view are real snapshots of the page. The old one softens,
+   shrinks a hair and fades out while the new one comes in from slightly larger, focusing and fading in. Both use the
+   same symmetric curve with plus-lighter, so every pixel is exactly (1-t) old + t new: no flash, no dip, no white. */
+@keyframes nav-morph-out {
+  from { opacity: 1; filter: blur(0px); transform: scale(1); }
+  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 6px)); transform: scale(0.98); }
+}
+@keyframes nav-morph-in {
+  from { opacity: 0; filter: blur(var(--nav-morph-blur, 6px)); transform: scale(1.025); }
+  to   { opacity: 1; filter: blur(0px); transform: scale(1); }
+}
+html.nav-morph::view-transition-group(root) { animation-duration: var(--nav-morph-ms, 1000ms); }
+html.nav-morph::view-transition-old(root),
+html.nav-morph::view-transition-new(root) {
+  animation-duration: var(--nav-morph-ms, 1000ms);
+  animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: plus-lighter;
+  transform-origin: 50% 50%;
+}
+html.nav-morph::view-transition-old(root) { animation-name: nav-morph-out; }
+html.nav-morph::view-transition-new(root) { animation-name: nav-morph-in; }
+/* The floating navigation stays crisp and live: it is lifted out of the dissolve */
+html.nav-morph [data-vt="nav"] { view-transition-name: site-nav; }
+html.nav-morph [data-vt="bar"] { view-transition-name: site-bar; }
+html.nav-morph [data-vt="top"] { view-transition-name: site-top; }
+html.nav-morph::view-transition-group(site-nav),
+html.nav-morph::view-transition-group(site-bar),
+html.nav-morph::view-transition-group(site-top) { animation: none; }
+html.nav-morph::view-transition-old(site-nav),
+html.nav-morph::view-transition-old(site-bar),
+html.nav-morph::view-transition-old(site-top) { display: none; }
+html.nav-morph::view-transition-new(site-nav),
+html.nav-morph::view-transition-new(site-bar),
+html.nav-morph::view-transition-new(site-top) { animation: none; mix-blend-mode: normal; }
 `
 
 /**
@@ -187,6 +233,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   const ulRef = useRef<HTMLUListElement>(null)
   const pill = useRef<HTMLSpanElement>(null)
   const veil = useRef<HTMLDivElement>(null)
+  const morphToken = useRef(0) // identifies the latest glide so a superseded one never cleans up after the new one
   const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({})
   const pillVisible = useRef(false)
   const spyLocked = useRef(false)
@@ -632,7 +679,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
     // Applies the fixed backdrop veil during glides.
     // 'blur' (neighbouring sections): blur, plus a dark tint in dark mode only.
-    // 'glass' (a section is skipped): a lighter blur with a faint frosted tint and a soft inner sheen.
+    // 'glass' (fallback when a section is skipped): a little blur and a fade through the page's own background colour.
   const applyVeil = useCallback((progress: number, maxBlurPx: number, mode: VeilMode = 'blur') => {
     if (!veil.current) return
     const style = veil.current.style as CSSStyleDeclaration & { webkitBackdropFilter?: string }
@@ -657,11 +704,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     let sheen: string
     if (mode === 'glass') {
       const p = Math.round(progress * 100) / 100
-      // Frosted glass that covers the cut to the destination: a light blur, a milky wash, a touch more colour
-      // and a soft glow around the edges of the screen. It only lives for a moment, so it stays gentle.
-      filterVal = `blur(${blurPx}px) saturate(${(1 + p * 0.3).toFixed(2)}) brightness(${(1 + p * (isLight ? 0.02 : 0.05)).toFixed(3)})`
-      tint = `rgba(255, 255, 255, ${(p * (isLight ? 0.3 : 0.13)).toFixed(3)})`
-      sheen = `inset 0 0 240px rgba(255, 255, 255, ${(p * (isLight ? 0.4 : 0.2)).toFixed(3)})`
+      // Covers the cut to the destination with the page's own background colour (near-black in dark mode, soft white
+      // only in light mode), so nothing ever glows white on the dark theme.
+      filterVal = `blur(${blurPx}px)`
+      tint = isLight ? `rgba(238, 242, 251, ${(p * 0.6).toFixed(3)})` : `rgba(5, 6, 13, ${(p * 0.6).toFixed(3)})`
+      sheen = 'none'
     } else {
       filterVal = `blur(${blurPx}px)`
       // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
@@ -1091,6 +1138,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     pinnedRef.current = shown // the clicked section stays highlighted until the person scrolls
     setActive(shown)
 
+    // A new glide supersedes a running section morph
+    morphToken.current++
+    document.documentElement.classList.remove('nav-morph')
+
     // Stop any existing transition
     if (glideRef.current) {
       gsap.ticker.remove(glideRef.current)
@@ -1123,6 +1174,46 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     // One or more sections in between: a soft, subtle frosted-glass veil instead. Unknown section: keep the original blur.
     const skipsSection = fromIdx !== -1 && toIdx !== -1 && Math.abs(toIdx - fromIdx) > 1
     const mode: VeilMode = skipsSection ? 'glass' : 'blur'
+
+    // Skipped section + View Transitions: a true morph. The browser keeps a picture of the source view, the page cuts to
+    // the destination underneath, and the two real views dissolve into each other. No scrolling, no veil, no tint.
+    if (skipsSection && canViewTransition()) {
+      const root = document.documentElement
+      const token = ++morphToken.current
+      applyVeil(0, 0)
+      root.style.setProperty('--nav-morph-ms', `${MORPH_MS}ms`)
+      root.style.setProperty('--nav-morph-blur', `${window.innerWidth < 768 ? MORPH_BLUR_MOBILE : MORPH_BLUR_DESKTOP}px`)
+      root.classList.add('nav-morph')
+      lockSpy(MORPH_MS + 350)
+
+      const jump = (y: number) => {
+        if (lenis) lenis.scrollTo(y, { immediate: true })
+        else window.scrollTo(0, y)
+      }
+      // Runs while the old view is frozen in the snapshot: cut to the destination and land exactly on it
+      const land = () => {
+        jump(targetY)
+        ScrollTrigger.update()
+        jump(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
+        ScrollTrigger.update()
+      }
+      const finish = () => {
+        if (token !== morphToken.current) return
+        root.classList.remove('nav-morph')
+        root.removeAttribute('data-nav-gliding')
+        window.dispatchEvent(new CustomEvent('nav-glide-end', { detail: { id } }))
+        window.setTimeout(unlockSpy, 50)
+      }
+      try {
+        const vt = (document as Document & { startViewTransition: (cb: () => void) => { finished: Promise<unknown> } })
+          .startViewTransition(land)
+        vt.finished.then(finish, finish)
+      } catch {
+        land()
+        finish()
+      }
+      return
+    }
 
     // Neighbouring hops: far jumps get a longer scroll and a stronger blur, short hops get less.
     // Skipped section ('glass'): NO scrolling at all. The glass fades in, the page switches to the destination while it is
@@ -1460,6 +1551,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       {isMobile && (
         <div
           aria-hidden={!mobileShowTop}
+          data-vt="top"
           className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center transition-opacity duration-300 ${isHidden ? 'opacity-0' : 'opacity-100'}`}
           style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }}
         >
@@ -1497,6 +1589,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       )}
 
       <div
+        data-vt="bar"
         className={`fixed inset-x-0 top-4 z-50 px-4 pt-[env(safe-area-inset-top)] md:hidden pointer-events-none transition-[opacity,translate] duration-300 ${
           isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
         }`}
@@ -1515,6 +1608,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       </div>
 
       <header
+        data-vt="nav"
         className={`fixed inset-x-0 top-4 z-50 px-4 md:px-8 lg:px-12 pt-[env(safe-area-inset-top)] pointer-events-none transition-[opacity,translate] duration-300 ${
           isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
         }`}
