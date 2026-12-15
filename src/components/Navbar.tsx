@@ -42,32 +42,44 @@ const MAX_DURATION = 1.9
 
 const NAV_REACH = 90
 const BORDER = 1.5
-const SNAP_AT = 0.92   // progress at which the neck lets go of the button
+
+// Liquid "mercury" motion of the Back to top button (tune here)
+const NECK_GAP = 7       // px of clear space between pill and button at which the liquid neck pinches off
+const NECK_FAT = 0.5     // how fat the neck is while pill and button still overlap
+const NECK_SOFT = 1.25   // how the neck thins while it stretches: higher = thick for longer, then thins faster at the end
+const CAP_PULL = 2       // px the pill's left end is drawn toward the button while the neck holds
+const CAP_K = 380        // stiffness of that pill end springing back when the neck lets go (damping ratio about 0.32)
+const CAP_C = 12.5
+const JELLY = 0.013      // how much the button stretches along its path per unit of speed
+const JELLY_K = 520      // squash and stretch spring (damping ratio about 0.34): a short, soft wobble after it stops
+const JELLY_C = 15.5
 
 interface NavShapeOpts {
   w: number
   h: number
-  p: number
-  bx: number
-  maxDist: number
-  outerR: number
-  outerBr: number
+  bx: number        // button centre x
+  outerR: number    // pill cap radius
+  outerBr: number   // button radius while the neck exists (a circle)
+  rx?: number       // button radii once it is free (squash and stretch). Default: outerBr
+  ry?: number
+  pull?: number     // px the pill's left end is drawn toward the button
   inset?: number
 }
 
 const f = (n: number) => Number(n.toFixed(2))
 
 /**
- * Builds the SVG path string for the nav pill and emerging Back to Home button.
+ * Builds the SVG path string for the nav pill and the Back to top button that pours out of it like a drop of mercury.
  * Coordinates are local to the `.nav-shape` container (which has left: -NAV_REACH).
- * Fully separated: pill + circle, sharp join when overlapping.
+ * While the two are close, one outline joins them with a smooth liquid neck (the classic metaball bridge). The neck
+ * is fat while they overlap, thins as they part and pinches to nothing at NECK_GAP, then it is pill + button.
+ * The neck only depends on where the two shapes are, so the same code gives the pour out AND the pull back in.
  */
 function navShapePath(opts: NavShapeOpts): string {
   const { w, h, bx, outerR, outerBr, inset = 0 } = opts
   const x0 = NAV_REACH
   const cy = h / 2
-  const cx = x0 + h / 2 // cap centre is x0 + h/2 for both
-  const dist = cx - bx
+  const cx = x0 + h / 2 - (opts.pull ?? 0) // cap centre
 
   const top = inset
   const bottom = Math.max(top, h - inset)
@@ -79,35 +91,67 @@ function navShapePath(opts: NavShapeOpts): string {
   const pillP = `M ${f(cx)} ${f(top)} L ${f(navRight)} ${f(top)} A ${f(R)} ${f(R)} 0 0 1 ${f(navRight)} ${f(bottom)} L ${f(cx)} ${f(bottom)} A ${f(R)} ${f(R)} 0 0 1 ${f(cx)} ${f(top)} Z`
 
   // State 1: Button still inside the left cap
-  const minDist = outerR - outerBr
-  if (dist <= minDist) {
+  const d = cx - bx
+  if (d <= outerR - outerBr || R <= 0 || Br <= 0) {
     return pillP
   }
 
-  // Freestanding button circle (clockwise)
-  const circleP = `M ${f(bx)} ${f(cy - Br)} A ${f(Br)} ${f(Br)} 0 0 1 ${f(bx)} ${f(cy + Br)} A ${f(Br)} ${f(Br)} 0 0 1 ${f(bx)} ${f(cy - Br)} Z`
+  // Freestanding button: a circle, or an ellipse while it squashes and stretches (clockwise)
+  const erx = Math.max(0, (opts.rx ?? outerBr) - inset)
+  const ery = Math.max(0, (opts.ry ?? outerBr) - inset)
+  const freeP =
+    `${pillP} M ${f(bx - erx)} ${f(cy)} A ${f(erx)} ${f(ery)} 0 1 1 ${f(bx + erx)} ${f(cy)} ` +
+    `A ${f(erx)} ${f(ery)} 0 1 1 ${f(bx - erx)} ${f(cy)} Z`
 
-  // Fully separated: pill + circle, no neck
-  if (dist >= R + Br) {
-    return `${pillP} ${circleP}`
-  }
+  // State 2: neck has pinched off (or is too thin to see): pill + button
+  const gap = d - outerR - outerBr
+  const s = gap > 0 ? gap / NECK_GAP : 0
+  const v = s >= 1 ? 0 : NECK_FAT * Math.pow(1 - s, NECK_SOFT) // 0 = no neck
+  if (v < 0.01) return freeP
 
-  // Overlapping: plain union of the cap circle and the button circle (sharp join, no liquid neck)
-  const a = (dist * dist + R * R - Br * Br) / (2 * dist)
-  const hh = Math.sqrt(Math.max(0, R * R - a * a))
-  const ix = cx - a
-  const large = ix > bx ? 1 : 0
+  // State 3: one outline, pill + liquid neck + button.
+  // Both circles lie on the same horizontal line; the neck leaves the cap at angle t1 and the button at angle t2.
+  const PI = Math.PI
+  // The angles come from the OUTER radii, so the inset outline (the border ring) follows the outer one at an even width
+  const overlap = d < outerR + outerBr
+  const u1 = overlap ? Math.acos(clamp((outerR * outerR + d * d - outerBr * outerBr) / (2 * outerR * d), -1, 1)) : 0
+  const u2 = overlap ? Math.acos(clamp((outerBr * outerBr + d * d - outerR * outerR) / (2 * outerBr * d), -1, 1)) : 0
+  const spread = Math.acos(clamp((outerR - outerBr) / d, -1, 1))
+  const t1 = u1 + (spread - u1) * v
+  const t2 = u2 + (PI - u2 - spread) * v
 
-  return (
+  const a1 = PI + t1 // cap, upper
+  const a2 = PI - t1 // cap, lower
+  const a3 = 2 * PI - t2 // button, upper
+  const a4 = t2 // button, lower
+  const p1x = cx + Math.cos(a1) * R, p1y = cy + Math.sin(a1) * R
+  const p2x = cx + Math.cos(a2) * R, p2y = cy + Math.sin(a2) * R
+  const p3x = bx + Math.cos(a3) * Br, p3y = cy + Math.sin(a3) * Br
+  const p4x = bx + Math.cos(a4) * Br, p4y = cy + Math.sin(a4) * Br
+
+  // Bezier handles: leave each circle along its tangent, shorter handles = thinner neck
+  const d2 = Math.min(v * 2.4, Math.hypot(p1x - p3x, p1y - p3y) / (R + Br)) * Math.min(1, (d * 2) / (outerR + outerBr))
+  const r1 = R * d2
+  const r2 = Br * d2
+  const HP = PI / 2
+  const h1x = p1x + Math.cos(a1 - HP) * r1, h1y = p1y + Math.sin(a1 - HP) * r1
+  const h2x = p2x + Math.cos(a2 + HP) * r1, h2y = p2y + Math.sin(a2 + HP) * r1
+  const h3x = p3x + Math.cos(a3 + HP) * r2, h3y = p3y + Math.sin(a3 + HP) * r2
+  const h4x = p4x + Math.cos(a4 - HP) * r2, h4y = p4y + Math.sin(a4 - HP) * r2
+
+  const far = t2 < HP ? 1 : 0 // the far side of the button is more than half its circle
+  const path =
     `M ${f(cx)} ${f(top)} ` +
     `L ${f(navRight)} ${f(top)} ` +
     `A ${f(R)} ${f(R)} 0 0 1 ${f(navRight)} ${f(bottom)} ` +
     `L ${f(cx)} ${f(bottom)} ` +
-    `A ${f(R)} ${f(R)} 0 0 1 ${f(ix)} ${f(cy + hh)} ` +
-    `A ${f(Br)} ${f(Br)} 0 ${large} 1 ${f(ix)} ${f(cy - hh)} ` +
+    `A ${f(R)} ${f(R)} 0 0 1 ${f(p2x)} ${f(p2y)} ` +
+    `C ${f(h2x)} ${f(h2y)} ${f(h4x)} ${f(h4y)} ${f(p4x)} ${f(p4y)} ` +
+    `A ${f(Br)} ${f(Br)} 0 ${far} 1 ${f(p3x)} ${f(p3y)} ` +
+    `C ${f(h3x)} ${f(h3y)} ${f(h1x)} ${f(h1y)} ${f(p1x)} ${f(p1y)} ` +
     `A ${f(R)} ${f(R)} 0 0 1 ${f(cx)} ${f(top)} ` +
     `Z`
-  )
+  return path.includes('NaN') ? freeP : path
 }
 
 /*
@@ -285,7 +329,9 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const r = big ? 22 : 18
     const D = big ? 58 : 50 // final distance from the nav
 
-    const s = { p: 0, v: 0, target: 0 as 0 | 1 }
+    // p: how far the button has poured out (0 = inside the pill, 1 = resting place)
+    // b: how far the pill's left end is drawn toward the button, sg: squash and stretch of the button. Both are springs.
+    const s = { p: 0, v: 0, target: 0 as 0 | 1, b: 0, bv: 0, sg: 0, sv: 0 }
     let raf = 0
     let last = 0
     let interactive = false
@@ -296,6 +342,13 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     let navH = body.offsetHeight || 48
 
     const clipEls = host.querySelectorAll<HTMLElement>('[data-clip]')
+
+    // Clear space between pill and button at progress p (negative = they overlap), and whether the button is still hidden in the cap
+    const gapAt = (p: number, pull = 0) => {
+      const br = r * (0.6 + 0.4 * Math.min(p, 1.05))
+      const d = navH / 2 - r + D * p - pull // cap centre to button centre
+      return { gap: d - navH / 2 - br, hidden: d <= navH / 2 - br }
+    }
 
     const playGlow = () => {
       if (reduced) return
@@ -316,8 +369,14 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const p = s.p
       const scale = 0.6 + 0.4 * Math.min(p, 1.05)
 
+      // Squash and stretch: only once the neck has let go, so the shape never jumps at the pinch
+      const { gap } = gapAt(p, s.b)
+      const sg = clamp(s.sg, -0.08, 0.08) * clamp((gap - NECK_GAP) / 6, 0, 1)
+      const sx = 1 + sg
+      const sy = 1 / sx
+
       // Direct transform for button wrapper
-      wrap.style.transform = `translate3d(${-D * p}px, 0, 0) scale(${scale})`
+      wrap.style.transform = `translate3d(${-D * p}px, 0, 0) scale(${(scale * sx).toFixed(4)}, ${(scale * sy).toFixed(4)})`
       // Fade the whole button (background, ring, arrow) so it is fully invisible while hidden behind the nav
       const wrapOpacity = clamp((p - 0.15) / 0.45, 0, 1)
       wrap.style.opacity = wrapOpacity.toFixed(3)
@@ -332,16 +391,16 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
       // Geometry coordinates
       const bx = NAV_REACH + r - D * p
-      const maxDist = navH / 2 - r + D * SNAP_AT
       const outerR = navH / 2
       const outerBr = r * scale
 
       // Skip path rebuild when key hasn't changed
-      const clipKey = `${p.toFixed(4)}|${navW}|${navH}`
+      const clipKey = `${p.toFixed(4)}|${s.b.toFixed(3)}|${sg.toFixed(4)}|${navW}|${navH}`
       if (clipKey !== lastPathKey) {
         lastPathKey = clipKey
-        const outer = navShapePath({ w: navW, h: navH, p, bx, maxDist, outerR, outerBr, inset: 0 })
-        const inner = navShapePath({ w: navW, h: navH, p, bx, maxDist, outerR, outerBr, inset: BORDER })
+        const shape = { w: navW, h: navH, bx, outerR, outerBr, rx: outerBr * sx, ry: outerBr * sy, pull: s.b }
+        const outer = navShapePath({ ...shape, inset: 0 })
+        const inner = navShapePath({ ...shape, inset: BORDER })
         const outerVal = `path("${outer}")`
         const innerVal = `path("${inner}")`
         const ringVal = `path(evenodd, "${outer} ${inner}")`
@@ -370,15 +429,24 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 30)
       last = now
       const showing = s.target === 1
-      // emerge: k = 170, c = 2 * 0.78 * sqrt(170) (~2% overshoot)
-      // swallow: k = 210, c = 2 * sqrt(210) (critically damped absorption)
-      const k = showing ? 170 : 210
-      const c = showing ? 2 * 0.78 * Math.sqrt(170) : 2 * Math.sqrt(210)
+      // pour out: k = 150, damping ratio 0.7 (~5% overshoot, a soft settle)
+      // pull back in: k = 200, damping ratio 0.95 (almost critically damped, so it is absorbed without a bounce)
+      const k = showing ? 150 : 200
+      const c = 2 * (showing ? 0.7 : 0.95) * Math.sqrt(k)
+      // The pill's left end is drawn toward the button while the neck holds, and springs back when it lets go
+      const { gap, hidden } = gapAt(s.p)
+      const bTarget = !hidden && gap < NECK_GAP ? CAP_PULL * Math.pow(gap <= 0 ? 1 : 1 - gap / NECK_GAP, 0.35) : 0
       const steps = 6
       const h = dt / steps
       for (let i = 0; i < steps; i++) {
         s.v += (-k * (s.p - s.target) - c * s.v) * h
         s.p += s.v * h
+        s.bv += (-CAP_K * (s.b - bTarget) - CAP_C * s.bv) * h
+        s.b += s.bv * h
+        // the button stretches along its path while it moves fast and wobbles back to round once it stops
+        const stretch = clamp(Math.abs(s.v) * JELLY, 0, 0.07)
+        s.sv += (-JELLY_K * (s.sg - stretch) - JELLY_C * s.sv) * h
+        s.sg += s.sv * h
       }
       if (s.target === 0 && s.p < 0) {
         s.p = 0
@@ -386,9 +454,12 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       }
       render()
 
-      if (Math.abs(s.p - s.target) < 0.0004 && Math.abs(s.v) < 0.006) {
+      if (
+        Math.abs(s.p - s.target) < 0.0004 && Math.abs(s.v) < 0.006 &&
+        Math.abs(s.b) < 0.01 && Math.abs(s.bv) < 0.3 && Math.abs(s.sg) < 0.002 && Math.abs(s.sv) < 0.05
+      ) {
         s.p = s.target
-        s.v = 0
+        s.v = s.b = s.bv = s.sg = s.sv = 0
         render()
         host.classList.remove('is-moving')
         if (s.target === 1) playGlow()
@@ -403,7 +474,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       s.target = t
       if (reduced) {
         s.p = t
-        s.v = 0
+        s.v = s.b = s.bv = s.sg = s.sv = 0
         render()
         if (t === 1) playGlow()
         return
@@ -454,7 +525,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const h = body.offsetHeight
       if (!w || !h) return
       // bx puts the (unused) button exactly on the left cap, so navShapePath returns a plain pill
-      const base = { w, h, p: 0, bx: NAV_REACH + h / 2, maxDist: 0, outerR: h / 2, outerBr: 0 }
+      const base = { w, h, bx: NAV_REACH + h / 2, outerR: h / 2, outerBr: 0 }
       const outer = navShapePath({ ...base, inset: 0 })
       const inner = navShapePath({ ...base, inset: BORDER })
       clipEls.forEach((el) => {
