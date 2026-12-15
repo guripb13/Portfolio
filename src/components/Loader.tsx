@@ -14,7 +14,8 @@ const R = 48              // progress ring radius
 const RING_W = 3          // ring thickness
 const FAR = 150           // distance the blobs start from (entry)
 const CORE = 8            // radius where matter is swallowed (exit)
-const ORBIT = 64          // orbit radius = rim of the glass lens, so planets and tails ride on that circle
+const LENS = 64           // radius of the glass lens
+const ORBIT = 76          // radius the planets and tails ride on, outside the lens with a clear gap
 const BREATHE = 0         // how far each blob drifts in/out while loading. 0 = steady circular orbit, so nothing swings toward or away from the centre (try 3-5 to bring the sway back)
 const BLOB_R = 3.6        // resting blob radius (circle state)
 const ARC = 36            // arc length of a stretched capsule / of the slim line
@@ -33,7 +34,7 @@ const FALL = 1.0       // total exit time of one blob (all three phases)
 const EXIT_STAGGER = 0.03 // delay between blobs
 const P_APPROACH = 0.35   // fraction of the exit spent coming near the circle and thinning to a line
 const P_HOLD_END = 0.65   // fraction where the dissolve starts (between the two: fast revolve as a line)
-const NEAR = R + RING_W / 2 + 5 // radius where the lines revolve, just outside the progress ring
+const NEAR = LENS         // radius where the lines revolve: on the rim of the glass lens
 const SLIM_W = 1.5        // width (px) of the slim line (use 1–2)
 const SPIN_NEAR = 3.5     // how many times faster the lines revolve near the circle
 const SPIN_UP = 1.7       // angular-momentum exponent while falling: spin ~ (NEAR/radius)^SPIN_UP
@@ -60,7 +61,7 @@ const GRADS: Array<[string, string, string]> = [
    There is no separate circle and no separate tail layer any more, so nothing can overlap.
    The ball itself is the motion: the faster it moves, the longer its own tail gets. */
 const TAIL_TIME = 0.9     // seconds of travelled path the tail covers (the "shutter time"); longer = longer tail
-const TAIL_MAX_LEN = 56   // cap (viewBox units) so the fast exit spin never draws a full ring
+const TAIL_MAX_LEN = 62   // cap (viewBox units) so the fast exit spin never draws a full ring
 const TAIL_TAPER = 1.1    // shape of the point: 1 = straight cone, higher = sharper needle-like point
 const TAIL_V0 = 6         // speed (units/s) where the tail starts to grow...
 const TAIL_V1 = 40        // ...and where it is fully formed
@@ -650,7 +651,7 @@ export default function Loader({ onReady, onExited }: Props) {
             className="absolute rounded-full will-change-transform"
             style={{
               zIndex: 1,
-              inset: `${(100 - ORBIT) / 2}%`,
+              inset: `${(100 - LENS) / 2}%`,
               background:
                 'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%)',
               backdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
@@ -659,7 +660,7 @@ export default function Loader({ onReady, onExited }: Props) {
                 'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px rgba(61,139,255,.35), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 18px 34px -18px rgba(8,20,56,.55)',
             }}
           >
-            {/* bevelled rim, also the orbit line: bright top-left and bottom-right, faint between */}
+            {/* bevelled rim: bright top-left and bottom-right, faint between */}
             <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full" aria-hidden="true">
               <linearGradient id="ld-rim" x1="0" y1="0" x2="1" y2="1">
                 <stop offset="0" stopColor="#fff" stopOpacity=".8" />
@@ -678,6 +679,9 @@ export default function Loader({ onReady, onExited }: Props) {
                 <stop offset="100%" style={{ stopColor: 'var(--color-neon)' }} />
               </linearGradient>
             </defs>
+
+            {/* faint orbit path, so the planets' tails have a line to melt into */}
+            <circle cx={CX} cy={CX} r={ORBIT} fill="none" stroke="rgba(128,150,200,.14)" strokeWidth=".6" />
 
             <circle
               ref={trackRef}
@@ -732,8 +736,8 @@ export default function Loader({ onReady, onExited }: Props) {
           </svg>
         </div>
 
-        {/* Name block. -mt-4 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
-        <div className="relative z-10 -mt-4 text-center">
+        {/* Name block. -mt-2 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
+        <div className="relative z-10 -mt-2 text-center">
           <p className="text-[10px] sm:text-[11px] font-medium tracking-[0.32em] uppercase text-neon-soft">Presented by</p>
           <h1 className="mt-1 font-display text-xl sm:text-2xl text-frost" style={{ fontWeight: 600 }}>{resume.name}</h1>
           <span ref={srRef} role="status" className="sr-only">Loading the website</span>
