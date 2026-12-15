@@ -50,6 +50,20 @@ const GLOWS = [
   },
 ]
 
+/**
+ * How often the orbit is redrawn (seconds between updates, 0 = every frame).
+ * The glows drift at most ~20px per second, so on phones, tablets and weaker devices a redraw 30 (or 20) times a second
+ * moves them by about 1px between redraws: not visible, but the ~30 glass layers above this one have to re-blur
+ * far less often. Desktops with a fine pointer keep every frame.
+ */
+function orbitInterval(): number {
+  const nav = navigator as Navigator & { deviceMemory?: number }
+  const touch = window.matchMedia('(pointer: coarse), (max-width: 767px)').matches
+  const weak = (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4
+  if (!touch && !weak) return 0
+  return weak ? 1 / 20 : 1 / 30
+}
+
 export default function AmbientGlow() {
   const containerRef = useRef<HTMLDivElement>(null)
   const glowRefs = useRef<(HTMLDivElement | null)[]>([])
@@ -61,10 +75,23 @@ export default function AmbientGlow() {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const glowEls = glowRefs.current
 
+    // Viewport size is measured on resize, not on every frame
+    let w = window.innerWidth
+    let h = window.innerHeight
+    const measure = () => {
+      w = window.innerWidth
+      h = window.innerHeight
+    }
+    window.addEventListener('resize', measure, { passive: true })
+
+    const interval = orbitInterval()
+    let lastDraw = -Infinity
+
     // Orbit loop driven by GSAP ticker
     const updateOrbit = (time: number) => {
-      const w = window.innerWidth
-      const h = window.innerHeight
+      // 0.9: keeps an even rhythm when frame times jitter
+      if (interval && time - lastDraw < interval * 0.9) return
+      lastDraw = time
       const cx = w * 0.5
       const cy = h * 0.5
       const longSide = Math.max(w, h)
@@ -148,6 +175,7 @@ export default function AmbientGlow() {
     }
 
     return () => {
+      window.removeEventListener('resize', measure)
       if (!reduced) {
         gsap.ticker.remove(updateOrbit)
       }

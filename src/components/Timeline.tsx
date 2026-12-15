@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { gsap, ScrollTrigger, useGSAP } from '../lib/gsap'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
@@ -56,6 +56,30 @@ export default function Timeline() {
     })
     return () => mm.revert()
   }, { scope: root })
+
+  // The comet on each card orbits through an animated custom property, which the browser runs on the main thread
+  // (style recalculation every frame) even while the ring is invisible. It only matters while the card is on screen,
+  // so it is paused when the card is outside the viewport. On screen nothing changes.
+  useEffect(() => {
+    const host = root.current
+    if (!host || typeof IntersectionObserver === 'undefined') return
+    const rings = (card: Element) => card.querySelectorAll<HTMLElement>('.tl-ring, .tl-halo')
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const state = e.isIntersecting ? '' : 'paused'
+          rings(e.target).forEach((n) => { n.style.animationPlayState = state })
+        }
+      },
+      { rootMargin: '200px 0px' },
+    )
+    const cards = host.querySelectorAll('.tl-card')
+    cards.forEach((c) => io.observe(c))
+    return () => {
+      io.disconnect()
+      cards.forEach((c) => rings(c).forEach((n) => { n.style.animationPlayState = '' }))
+    }
+  }, [])
 
   return (
     <section id="experience" ref={root} className="relative py-28 md:py-40">
