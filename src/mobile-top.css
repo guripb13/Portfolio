@@ -1,0 +1,16 @@
+/*
+ * Phones (< 768px): the nav pill is fixed at the bottom of the screen (safe area + 1rem), so the "Back to top"
+ * button must rest ABOVE it, otherwise the pill covers it. The pill is 45px tall below 640px and 53px from 640px up
+ * (it is always 16px above the bottom edge). The 12px is the gap between the pill and the button.
+ * !important is needed because Navbar sets the old `bottom` inline.
+ */
+@media (max-width: 767px) {
+  [data-vt="top"] {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem + 45px + 12px) !important;
+  }
+}
+@media (min-width: 640px) and (max-width: 767px) {
+  [data-vt="top"] {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem + 53px + 12px) !important;
+  }
+}
