@@ -1,4 +1,4 @@
-import { StrictMode, Suspense, lazy, useState } from 'react'
+import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import 'lenis/dist/lenis.css'
 import './index.css'
@@ -6,7 +6,7 @@ import './liquid-glass.css'
 import './mobile-top.css'
 import Loader from './components/Loader'
 import { resume } from './data/resume'
-import { startSiteLoad } from './lib/siteLoad'
+import { getProgress, startSiteLoad } from './lib/siteLoad'
 
 /*
  * LOADING FLOW
@@ -17,6 +17,12 @@ import { startSiteLoad } from './lib/siteLoad'
  * 4. A final quality check re-verifies every required file. Only after it passes does the ring reach 100%,
  *    the exit animation play and the site open.
  */
+
+/* The page script is running: the instant HTML shell stays empty, this file now decides if a loader is needed at all */
+document.getElementById('boot')?.classList.add('boot-js')
+
+/* If the whole site is ready within this many ms (counted from the start of the page load) there is NO loader: the site just opens with its animation */
+const LOADER_AFTER_MS = 1000
 
 /* Nothing on the page can be dragged out (links, buttons, images): no link / image "ghost" while holding and dragging */
 document.addEventListener('dragstart', (e) => {
@@ -36,7 +42,22 @@ const App = lazy(() => appPromise)
 
 function Root() {
   const [isAppLoaded, setIsAppLoaded] = useState(false)
-  const [showLoader, setShowLoader] = useState(true)
+  const [showLoader, setShowLoader] = useState(false)
+
+  /* Watch the real progress: ready in time -> open the site directly; still loading after LOADER_AFTER_MS -> show the loader (it then shows the real percentage) */
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (getProgress() >= 1) {
+        window.clearInterval(id)
+        window.__bootDone?.()
+        setIsAppLoaded(true)
+      } else if (performance.now() >= LOADER_AFTER_MS) {
+        window.clearInterval(id)
+        setShowLoader(true)
+      }
+    }, 50)
+    return () => window.clearInterval(id)
+  }, [])
 
   return (
     <>
