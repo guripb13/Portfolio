@@ -182,7 +182,7 @@ export default function AmbientGlow() {
             background: `radial-gradient(circle closest-side, rgba(${g.rgb}, ${g.alpha}) 0%, rgba(${g.rgb}, ${g.alpha * 0.65}) 28%, rgba(${g.rgb}, ${g.alpha * 0.25}) 55%, transparent 75%)`,
           }}
         />
-      ])}
+      ))}
     </div>
   )
 }
