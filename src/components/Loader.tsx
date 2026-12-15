@@ -10,12 +10,12 @@ interface Props {
 
 /* ───────── Tweakable design constants ───────── */
 const CX = 100            // centre of the 200x200 drawing
-const R = 48              // progress ring radius
+const R = 76              // progress ring radius: it IS the orbit line the planets ride on
 const RING_W = 3          // ring thickness
 const FAR = 150           // distance the blobs start from (entry)
 const CORE = 8            // radius where matter is swallowed (exit)
 const LENS = 64           // radius of the glass lens
-const ORBIT = 76          // radius the planets and tails ride on, outside the lens with a clear gap
+const ORBIT = R           // planets and tails ride exactly on the ring line, outside the glass lens with a clear gap
 const BREATHE = 0         // how far each blob drifts in/out while loading. 0 = steady circular orbit, so nothing swings toward or away from the centre (try 3-5 to bring the sway back)
 const BLOB_R = 3.6        // resting blob radius (circle state)
 const ARC = 36            // arc length of a stretched capsule / of the slim line
@@ -71,9 +71,7 @@ const DOTS = [{}, {}, {}, {}] // one per blob; colours live in GRADS
 const GRAD_STOPS = 11    // colour stops per ball; more = a smoother, more even colour change from front to tail tip
 const FADE_FROM = 0.25   // where along the ball (0 = front, 1 = tail tip) the tail starts to fade out
 
-/* progress pacing + status text */
-const PACE_MS = 2600               // the percentage never fills faster than this, so the entry animation and status words always get to play
-const PACE_MS_REDUCED = 900        // shorter wait when the visitor asked for reduced motion
+/* progress + status text */
 const MSG_MS = 800                 // how long each status word stays before the next one fades in
 const MESSAGES = ['Initializing', 'Loading', 'Touching up', 'Polishing'] // loops while loading (keep each under ~12 characters so it fits inside the circle)
 const EXIT_DELAY_MS = 380          // how long "Welcome" is held on screen before the exit animation starts
@@ -152,7 +150,7 @@ export default function Loader({ onReady, onExited }: Props) {
     let lastMsg = ''
     let lastPct = -1
     let exitTimer = 0
-    let shown = 0
+    let shown = getProgress() // starts at the real progress, never at a made-up 0
     let best = 0
     let forceDone = false
     const started = performance.now()
@@ -525,15 +523,13 @@ export default function Loader({ onReady, onExited }: Props) {
       const dt = Math.min((now - prevT) / 1000, 0.1)
       prevT = now
 
-      // REAL progress of the website (code, photos, fonts, layout). The ring never runs ahead of it,
-      // and it is also paced (never faster than PACE_MS) so a cached, instant load still looks smooth.
+      // REAL progress of the website (code, photos, fonts, layout): 1% loaded shows 1%, 20% shows 20%, 100% shows 100%.
+      // There is no timer and no pacing. The ring only eases the last few frames so a jump in the real value is not a hard step.
       const elapsed = now - started
-      const paced = Math.sin(clamp01(elapsed / (reduced ? PACE_MS_REDUCED : PACE_MS)) * (Math.PI / 2))
       best = Math.max(best, forceDone ? 1 : getProgress())
-      const goal = Math.min(best, paced)
 
-      shown += (goal - shown) * (1 - Math.exp(-dt * 9))
-      if (goal >= 1 && 1 - shown < 0.003) shown = 1
+      shown += (best - shown) * (1 - Math.exp(-dt * 14))
+      if (Math.abs(best - shown) < 0.004) shown = best
 
       const arc = arcRef.current
       if (arc) {
@@ -609,6 +605,36 @@ export default function Loader({ onReady, onExited }: Props) {
             }}
           />
 
+          {/* the progress ring: it is also the line the planets revolve on. Same layer as the planets, but drawn first, so they ride ON it */}
+          <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 0 }} aria-hidden="true">
+            <defs>
+              <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" style={{ stopColor: 'var(--color-neon-soft, var(--color-neon))' }} />
+                <stop offset="100%" style={{ stopColor: 'var(--color-neon)' }} />
+              </linearGradient>
+            </defs>
+            <circle
+              ref={trackRef}
+              cx={CX} cy={CX} r={R}
+              fill="none"
+              strokeWidth={RING_W}
+              style={{ stroke: 'rgba(128,150,200,.18)' }}
+            />
+
+            <circle
+              ref={arcRef}
+              cx={CX} cy={CX} r={R}
+              fill="none"
+              stroke="url(#ld-ring)"
+              strokeWidth={RING_W}
+              strokeLinecap="round"
+              strokeDasharray={C}
+              strokeDashoffset={C}
+              transform={`rotate(-90 ${CX} ${CX})`}
+              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px rgb(var(--accent) / .7))' }}
+            />
+          </svg>
+
           <svg
             viewBox="0 0 200 200"
             className="absolute inset-0 w-full h-full overflow-visible"
@@ -674,49 +700,68 @@ export default function Loader({ onReady, onExited }: Props) {
 
           <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 2 }}>
             <defs>
-              <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" style={{ stopColor: 'var(--color-neon-soft, var(--color-neon))' }} />
-                <stop offset="100%" style={{ stopColor: 'var(--color-neon)' }} />
+              <linearGradient id="ld-txt" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" style={{ stopColor: 'var(--color-frost)' }} />
+                <stop offset=".55" style={{ stopColor: 'var(--color-frost)', stopOpacity: 0.88 }} />
+                <stop offset="1" style={{ stopColor: 'var(--color-neon-soft, var(--color-neon))' }} />
               </linearGradient>
+              {/* 3D: a stack of offset copies makes a solid edge, plus a soft shadow under it */}
+              <filter id="ld-3d" x="-20%" y="-30%" width="140%" height="190%" colorInterpolationFilters="sRGB">
+                <feOffset in="SourceAlpha" dy="0.6" result="a1" />
+                <feOffset in="SourceAlpha" dy="1.2" result="a2" />
+                <feOffset in="SourceAlpha" dy="1.8" result="a3" />
+                <feFlood floodColor="#4f86e6" result="f1" />
+                <feFlood floodColor="#2f5cb4" result="f2" />
+                <feFlood floodColor="#1d3c80" result="f3" />
+                <feComposite in="f1" in2="a1" operator="in" result="e1" />
+                <feComposite in="f2" in2="a2" operator="in" result="e2" />
+                <feComposite in="f3" in2="a3" operator="in" result="e3" />
+                <feGaussianBlur in="a3" stdDeviation="1.4" result="b" />
+                <feOffset in="b" dy="2.6" result="bo" />
+                <feFlood floodColor="#050a1c" floodOpacity=".3" result="fs" />
+                <feComposite in="fs" in2="bo" operator="in" result="sh" />
+                <feMerge>
+                  <feMergeNode in="sh" />
+                  <feMergeNode in="e3" />
+                  <feMergeNode in="e2" />
+                  <feMergeNode in="e1" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <filter id="ld-3d-s" x="-20%" y="-40%" width="140%" height="220%" colorInterpolationFilters="sRGB">
+                <feOffset in="SourceAlpha" dy="0.35" result="a1" />
+                <feOffset in="SourceAlpha" dy="0.7" result="a2" />
+                <feFlood floodColor="#3d6fc9" result="f1" />
+                <feFlood floodColor="#1d3c80" result="f2" />
+                <feComposite in="f1" in2="a1" operator="in" result="e1" />
+                <feComposite in="f2" in2="a2" operator="in" result="e2" />
+                <feGaussianBlur in="a2" stdDeviation="0.8" result="b" />
+                <feOffset in="b" dy="1.6" result="bo" />
+                <feFlood floodColor="#050a1c" floodOpacity=".4" result="fs" />
+                <feComposite in="fs" in2="bo" operator="in" result="sh" />
+                <feMerge>
+                  <feMergeNode in="sh" />
+                  <feMergeNode in="e2" />
+                  <feMergeNode in="e1" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
             </defs>
-
-            {/* faint orbit path, so the planets' tails have a line to melt into */}
-            <circle cx={CX} cy={CX} r={ORBIT} fill="none" stroke="rgba(128,150,200,.14)" strokeWidth=".6" />
-
-            <circle
-              ref={trackRef}
-              cx={CX} cy={CX} r={R}
-              fill="none"
-              strokeWidth={RING_W}
-              style={{ stroke: 'rgba(128,150,200,.18)' }}
-            />
-
-            <circle
-              ref={arcRef}
-              cx={CX} cy={CX} r={R}
-              fill="none"
-              stroke="url(#ld-ring)"
-              strokeWidth={RING_W}
-              strokeLinecap="round"
-              strokeDasharray={C}
-              strokeDashoffset={C}
-              transform={`rotate(-90 ${CX} ${CX})`}
-              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px rgb(var(--accent) / .7))' }}
-            />
 
             {/* Percentage in the middle of the ring */}
             <text
               ref={pctRef}
               x={CX} y={CX + 3}
               textAnchor="middle"
-              fontSize="28"
-              fontWeight="300"
+              fontSize="30"
+              fontWeight="800"
               letterSpacing="-0.5"
-              style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: '"Bricolage Grotesque", sans-serif', fontVariantNumeric: 'tabular-nums' }}
+              filter="url(#ld-3d)"
+              style={{ opacity: 0, fill: 'url(#ld-txt)', fontFamily: '"Bricolage Grotesque", sans-serif', fontVariantNumeric: 'tabular-nums' }}
               aria-hidden="true"
             >
               <tspan ref={numRef}>0</tspan>
-              <tspan dx="1.5" fontSize="12" style={{ fill: 'var(--color-mist)' }}>%</tspan>
+              <tspan dx="1.5" fontSize="13" fontWeight="800">%</tspan>
             </text>
 
             {/* Looping status word under the percentage ("Initializing", "Touching up"... then "Welcome") */}
@@ -725,10 +770,11 @@ export default function Loader({ onReady, onExited }: Props) {
               x={CX} y={CX + 17}
               textAnchor="middle"
               dominantBaseline="central"
-              fontSize="8"
-              fontWeight="500"
+              fontSize="8.5"
+              fontWeight="700"
               letterSpacing="0.4"
-              style={{ opacity: 0, fill: 'var(--color-frost)', fillOpacity: 0.72, fontFamily: '"Instrument Sans", sans-serif' }}
+              filter="url(#ld-3d-s)"
+              style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: '"Instrument Sans", sans-serif' }}
               aria-hidden="true"
             >
               Initializing
@@ -738,8 +784,18 @@ export default function Loader({ onReady, onExited }: Props) {
 
         {/* Name block. -mt-2 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
         <div className="relative z-10 -mt-2 text-center">
-          <p className="text-[10px] sm:text-[11px] font-medium tracking-[0.32em] uppercase text-neon-soft">Presented by</p>
-          <h1 className="mt-1 font-display text-xl sm:text-2xl text-frost" style={{ fontWeight: 600 }}>{resume.name}</h1>
+          <p className="text-[10px] sm:text-[11px] font-bold tracking-[0.32em] uppercase text-neon-soft" style={{ textShadow: '0 1px 0 rgb(30 60 140 / .75), 0 2px 0 rgb(20 40 100 / .6), 0 4px 8px rgb(5 10 28 / .35)' }}>Presented by</p>
+          <h1
+            className="mt-1 font-display text-xl sm:text-2xl"
+            style={{
+              fontWeight: 800,
+              color: 'transparent',
+              backgroundImage: 'linear-gradient(180deg, var(--color-frost) 0%, var(--color-frost) 45%, var(--color-neon-soft, var(--color-neon)) 100%)',
+              WebkitBackgroundClip: 'text',
+              backgroundClip: 'text',
+              filter: 'drop-shadow(0 1px 0 #5b8fe8) drop-shadow(0 2px 0 #2f5cb4) drop-shadow(0 5px 5px rgb(5 10 28 / .32))',
+            }}
+          >{resume.name}</h1>
           <span ref={srRef} role="status" className="sr-only">Loading the website</span>
         </div>
       </div>
