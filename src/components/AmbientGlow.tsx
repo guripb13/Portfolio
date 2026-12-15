@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { gsap } from '../lib/gsap'
 
-/** Only real elements (cards, buttons) fade the ambient glow. Empty section space must NOT count. */
+/** Only real elements (cards, buttons) dim the ambient glow. Empty section space must NOT count. */
 const HOVER_TARGETS = '.glass, .btn'
+/** How far the glow dims on hover. Never 0: the glass cards tint themselves (via backdrop-filter)
+ *  from whatever colour is actually behind them, so the light needs to stay present to react with. */
+const HOVER_DIM_OPACITY = 0.4
 
 /**
  * rgb     : glow colour (a spread of blues)
@@ -101,7 +104,7 @@ export default function AmbientGlow() {
         if (!isFadedOut) {
           isFadedOut = true
           gsap.to(container, {
-            opacity: 0,
+            opacity: HOVER_DIM_OPACITY,
             duration: 1.8,
             ease: 'power2.out',
             overwrite: 'auto',
@@ -179,7 +182,7 @@ export default function AmbientGlow() {
             background: `radial-gradient(circle closest-side, rgba(${g.rgb}, ${g.alpha}) 0%, rgba(${g.rgb}, ${g.alpha * 0.65}) 28%, rgba(${g.rgb}, ${g.alpha * 0.25}) 55%, transparent 75%)`,
           }}
         />
-      ))}
+      ])}
     </div>
   )
 }
