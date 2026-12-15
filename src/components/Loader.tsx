@@ -10,13 +10,13 @@ interface Props {
 
 /* ───────── Tweakable design constants ───────── */
 const CX = 100            // centre of the 200x200 drawing
-const R = 44              // progress ring radius
-const RING_W = 8          // ring thickness
+const R = 48              // progress ring radius
+const RING_W = 3          // ring thickness
 const FAR = 150           // distance the blobs start from (entry)
 const CORE = 8            // radius where matter is swallowed (exit)
-const ORBIT = 58          // orbit radius = rim of the glass disc, so planets and tails ride on that circle
+const ORBIT = 64          // orbit radius = rim of the glass lens, so planets and tails ride on that circle
 const BREATHE = 0         // how far each blob drifts in/out while loading. 0 = steady circular orbit, so nothing swings toward or away from the centre (try 3-5 to bring the sway back)
-const BLOB_R = 6          // resting blob radius (circle state)
+const BLOB_R = 3.6        // resting blob radius (circle state)
 const ARC = 36            // arc length of a stretched capsule / of the slim line
 const TILT = 0            // max tilt of a capsule while loading, in degrees. 0 = the tail always trails straight behind along the orbit, never swings toward the centre
 const SPEED = 0.95        // orbit speed, radians per second
@@ -33,7 +33,7 @@ const FALL = 1.0       // total exit time of one blob (all three phases)
 const EXIT_STAGGER = 0.03 // delay between blobs
 const P_APPROACH = 0.35   // fraction of the exit spent coming near the circle and thinning to a line
 const P_HOLD_END = 0.65   // fraction where the dissolve starts (between the two: fast revolve as a line)
-const NEAR = R + RING_W / 2 + 5 // radius where the lines revolve: 5 units outside the blue ring's outer edge (= 53)
+const NEAR = R + RING_W / 2 + 5 // radius where the lines revolve, just outside the progress ring
 const SLIM_W = 1.5        // width (px) of the slim line (use 1–2)
 const SPIN_NEAR = 3.5     // how many times faster the lines revolve near the circle
 const SPIN_UP = 1.7       // angular-momentum exponent while falling: spin ~ (NEAR/radius)^SPIN_UP
@@ -60,8 +60,8 @@ const GRADS: Array<[string, string, string]> = [
    There is no separate circle and no separate tail layer any more, so nothing can overlap.
    The ball itself is the motion: the faster it moves, the longer its own tail gets. */
 const TAIL_TIME = 0.9     // seconds of travelled path the tail covers (the "shutter time"); longer = longer tail
-const TAIL_MAX_LEN = 52   // cap (viewBox units) so the fast exit spin never draws a full ring
-const TAIL_TAPER = 1.15   // shape of the point: 1 = straight cone, higher = sharper needle-like point
+const TAIL_MAX_LEN = 56   // cap (viewBox units) so the fast exit spin never draws a full ring
+const TAIL_TAPER = 1.1    // shape of the point: 1 = straight cone, higher = sharper needle-like point
 const TAIL_V0 = 6         // speed (units/s) where the tail starts to grow...
 const TAIL_V1 = 40        // ...and where it is fully formed
 const TAIL_STEPS = IS_LITE ? 12 : 22 // points along the tail (more = smoother curve)
@@ -78,6 +78,10 @@ const MESSAGES = ['Initializing', 'Loading', 'Touching up', 'Polishing'] // loop
 const EXIT_DELAY_MS = 380          // how long "Welcome" is held on screen before the exit animation starts
 const HARD_CAP_MS = 12000          // the loader can never stay forever
 const C = 2 * Math.PI * R
+
+/* glass lens: a light blur, so a planet's inner half reads as seen through glass without vanishing */
+const LENS_BLUR = 4                // px
+const GLOW_OPACITY = 0.38          // coloured light turning slowly behind the lens
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
@@ -124,6 +128,8 @@ export default function Loader({ onReady, onExited }: Props) {
   const arcRef = useRef<SVGCircleElement>(null)
   const statusRef = useRef<SVGTextElement>(null)
   const pctRef = useRef<SVGTextElement>(null)
+  const numRef = useRef<SVGTSpanElement>(null)
+  const glowRef = useRef<HTMLDivElement>(null)
   const srRef = useRef<HTMLSpanElement>(null) // screen-reader only: announces just "Loading" and "Welcome"
   const ringBoxRef = useRef<HTMLDivElement>(null)
   const gooBlurRef = useRef<SVGFEGaussianBlurElement>(null)
@@ -465,6 +471,7 @@ export default function Loader({ onReady, onExited }: Props) {
         S.speed = 0
         step(0)
         gsap.set([trackRef.current, pctRef.current, statusRef.current, discRef.current], { opacity: 1 })
+        gsap.set(glowRef.current, { opacity: GLOW_OPACITY })
         return
       }
 
@@ -479,6 +486,7 @@ export default function Loader({ onReady, onExited }: Props) {
         .to(S, { stretch: 1, duration: 1.8, ease: 'power2.inOut' }, 1.5)
         .to(discRef.current, { opacity: 1, scale: 1, duration: 1.1, ease: 'power3.out' }, 0.3)
         .to([trackRef.current, pctRef.current], { opacity: 1, duration: 0.8, ease: 'power2.out' }, 0.2)
+        .to(glowRef.current, { opacity: GLOW_OPACITY, duration: 1.4, ease: 'power2.out' }, 0.3)
     }, curtainRef)
 
     const triggerExit = () => {
@@ -496,7 +504,7 @@ export default function Loader({ onReady, onExited }: Props) {
 
         const tl = gsap.timeline({ onComplete: () => exitedRef.current() })
         tl.to(S, { exit: FALL_TOTAL, duration: FALL_TOTAL, ease: 'none' }, 0)
-          .to(arcRef.current, { attr: { 'stroke-width': RING_W + 3 }, duration: 0.22, yoyo: true, repeat: 1, ease: 'power1.inOut' }, FALL_TOTAL * 0.82)
+          .to(arcRef.current, { attr: { 'stroke-width': RING_W + 1.5 }, duration: 0.22, yoyo: true, repeat: 1, ease: 'power1.inOut' }, FALL_TOTAL * 0.82)
           .to(discRef.current, { scale: IS_LITE ? 1.03 : 1.07, duration: 0.5, yoyo: true, repeat: 1, ease: 'power2.inOut' }, FALL_TOTAL * 0.75)
           .addLabel('out', FALL_TOTAL)
           .add(() => readyRef.current(), 'out')
@@ -535,7 +543,7 @@ export default function Loader({ onReady, onExited }: Props) {
       const pct = Math.round(shown * 100)
       if (pct !== lastPct) {
         lastPct = pct
-        if (pctRef.current) pctRef.current.textContent = `${pct}%`
+        if (numRef.current) numRef.current.textContent = String(pct)
         ringBoxRef.current?.setAttribute('aria-valuenow', String(pct))
       }
 
@@ -585,10 +593,25 @@ export default function Loader({ onReady, onExited }: Props) {
           aria-valuenow={0}
           className="relative w-[min(58vw,15rem)] aspect-square select-none"
         >
+          {/* coloured light behind the lens, so the glass has something to refract */}
+          <div
+            ref={glowRef}
+            aria-hidden="true"
+            className="absolute rounded-full animate-spin motion-reduce:animate-none"
+            style={{
+              zIndex: 0,
+              inset: '20%',
+              opacity: 0,
+              animationDuration: '7s',
+              filter: `blur(${IS_LITE ? 12 : 18}px)`,
+              background: 'conic-gradient(#3d8bff, #5b3fb0 24%, transparent 46%, #c9638f 60%, transparent 74%, #3d8bff)',
+            }}
+          />
+
           <svg
             viewBox="0 0 200 200"
             className="absolute inset-0 w-full h-full overflow-visible"
-            style={{ zIndex: 1, transform: 'translateZ(0)' }}
+            style={{ zIndex: 0, transform: 'translateZ(0)' }}
             shapeRendering="geometricPrecision"
           >
             <defs>
@@ -626,17 +649,27 @@ export default function Loader({ onReady, onExited }: Props) {
             ref={discRef}
             className="absolute rounded-full will-change-transform"
             style={{
-              zIndex: 0,
+              zIndex: 1,
               inset: `${(100 - ORBIT) / 2}%`,
-              border: '1px solid rgba(128,150,200,.32)', // the orbit line
               background:
-                'linear-gradient(145deg, rgba(255,255,255,.18) 0%, rgba(255,255,255,.05) 45%, rgba(255,255,255,.09) 100%)',
-              backdropFilter: IS_LITE ? 'blur(8px)' : 'blur(14px) saturate(170%)',
-              WebkitBackdropFilter: IS_LITE ? 'blur(8px)' : 'blur(14px) saturate(170%)',
+                'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%)',
+              backdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
+              WebkitBackdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               boxShadow:
-                'inset 0 -14px 26px rgba(0,0,0,.28), inset 0 0 22px rgba(255,255,255,.06), 0 14px 44px rgba(0,0,0,.5)',
+                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px rgba(61,139,255,.35), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 18px 34px -18px rgba(8,20,56,.55)',
             }}
-          />
+          >
+            {/* bevelled rim, also the orbit line: bright top-left and bottom-right, faint between */}
+            <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full" aria-hidden="true">
+              <linearGradient id="ld-rim" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#fff" stopOpacity=".8" />
+                <stop offset=".35" stopColor="#8096c8" stopOpacity=".3" />
+                <stop offset=".65" stopColor="#8096c8" stopOpacity=".22" />
+                <stop offset="1" stopColor="#fff" stopOpacity=".6" />
+              </linearGradient>
+              <circle cx="50" cy="50" r="49.6" fill="none" stroke="url(#ld-rim)" strokeWidth=".7" />
+            </svg>
+          </div>
 
           <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 2 }}>
             <defs>
@@ -651,7 +684,7 @@ export default function Loader({ onReady, onExited }: Props) {
               cx={CX} cy={CX} r={R}
               fill="none"
               strokeWidth={RING_W}
-              style={{ stroke: 'rgba(128,150,200,.22)' }}
+              style={{ stroke: 'rgba(128,150,200,.18)' }}
             />
 
             <circle
@@ -664,33 +697,34 @@ export default function Loader({ onReady, onExited }: Props) {
               strokeDasharray={C}
               strokeDashoffset={C}
               transform={`rotate(-90 ${CX} ${CX})`}
-              style={{ opacity: 0, filter: 'drop-shadow(0 0 6px rgb(var(--accent) / .65))' }}
+              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px rgb(var(--accent) / .7))' }}
             />
 
             {/* Percentage in the middle of the ring */}
             <text
               ref={pctRef}
-              x={CX} y={CX - 6}
+              x={CX} y={CX + 3}
               textAnchor="middle"
-              dominantBaseline="central"
-              fontSize="23"
-              fontWeight="800"
+              fontSize="28"
+              fontWeight="300"
+              letterSpacing="-0.5"
               style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: '"Bricolage Grotesque", sans-serif', fontVariantNumeric: 'tabular-nums' }}
               aria-hidden="true"
             >
-              0%
+              <tspan ref={numRef}>0</tspan>
+              <tspan dx="1.5" fontSize="12" style={{ fill: 'var(--color-mist)' }}>%</tspan>
             </text>
 
             {/* Looping status word under the percentage ("Initializing", "Touching up"... then "Welcome") */}
             <text
               ref={statusRef}
-              x={CX} y={CX + 15}
+              x={CX} y={CX + 17}
               textAnchor="middle"
               dominantBaseline="central"
-              fontSize="9"
+              fontSize="8"
               fontWeight="500"
               letterSpacing="0.4"
-              style={{ opacity: 0, fill: 'var(--color-mist)', fontFamily: '"Instrument Sans", sans-serif' }}
+              style={{ opacity: 0, fill: 'var(--color-frost)', fillOpacity: 0.72, fontFamily: '"Instrument Sans", sans-serif' }}
               aria-hidden="true"
             >
               Initializing
@@ -700,8 +734,8 @@ export default function Loader({ onReady, onExited }: Props) {
 
         {/* Name block. -mt-4 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
         <div className="relative z-10 -mt-4 text-center">
-          <p className="text-[11px] sm:text-xs font-medium tracking-[0.22em] uppercase text-neon-soft">Presented by</p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-frost">{resume.name}</h1>
+          <p className="text-[10px] sm:text-[11px] font-medium tracking-[0.32em] uppercase text-neon-soft">Presented by</p>
+          <h1 className="mt-1 font-display text-xl sm:text-2xl text-frost" style={{ fontWeight: 600 }}>{resume.name}</h1>
           <span ref={srRef} role="status" className="sr-only">Loading the website</span>
         </div>
       </div>
