@@ -22,7 +22,7 @@ import { getProgress, startSiteLoad } from './lib/siteLoad'
 document.getElementById('boot')?.classList.add('boot-js')
 
 /* If the whole site is ready within this many ms (counted from the start of the page load) there is NO loader: the site just opens with its animation */
-const LOADER_AFTER_MS = 1000
+const LOADER_AFTER_MS = 2000
 
 /* Nothing on the page can be dragged out (links, buttons, images): no link / image "ghost" while holding and dragging */
 document.addEventListener('dragstart', (e) => {
