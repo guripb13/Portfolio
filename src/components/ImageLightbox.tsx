@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { gsap } from '../lib/gsap'
+import { shouldReduceMotion } from '../lib/motion'
 
 export interface ZoomState {
   idx: number            // which project panel it came from
@@ -15,7 +16,7 @@ interface Props {
   closeRequest?: number  // increases when the parent wants it closed (phone / browser Back button)
 }
 
-const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const reduce = shouldReduceMotion
 
 export default function ImageLightbox({ zoom, onClosed, closeRequest = 0 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)

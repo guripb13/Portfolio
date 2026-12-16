@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { gsap } from '../lib/gsap'
+import { useShouldReduceMotion } from '../lib/motion'
 
 /** Only real elements (cards, buttons) dim the ambient glow. Empty section space must NOT count. */
 const HOVER_TARGETS = '.glass, .btn'
@@ -68,12 +69,13 @@ function orbitInterval(mobile: boolean): number {
 export default function AmbientGlow() {
   const containerRef = useRef<HTMLDivElement>(null)
   const glowRefs = useRef<(HTMLDivElement | null)[]>([])
+  // Live: toggling Animations off stops the orbit immediately, no reload needed.
+  const reduced = useShouldReduceMotion()
 
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const glowEls = glowRefs.current
 
     // MOBILE ONLY: the viewport size is cached (measured on resize) and the orbit is redrawn less often.
@@ -196,7 +198,7 @@ export default function AmbientGlow() {
         window.clearTimeout(leaveTimer)
       }
     }
-  }, [])
+  }, [reduced])
 
   return (
     <div

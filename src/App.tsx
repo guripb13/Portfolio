@@ -3,7 +3,7 @@ import { ReactLenis, useLenis, type LenisRef } from 'lenis/react'
 import { gsap, ScrollTrigger } from './lib/gsap'
 import type { CertificateFlipState } from './lib/certificateFlip'
 import { glideTo } from './lib/navLock'
-import { useReducedMotion } from './lib/useMedia'
+import { useShouldReduceMotion } from './lib/motion'
 import { markLayoutReady } from './lib/siteLoad'
 import CustomCursor from './components/CustomCursor'
 import AmbientGlow from './components/AmbientGlow'
@@ -34,7 +34,7 @@ function ScrollSync() {
 
 export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) {
   const lenisRef = useRef<LenisRef>(null)
-  const reduced = useReducedMotion()
+  const reduced = useShouldReduceMotion()
   const [customCursorEnabled, setCustomCursorEnabled] = useState(true)
   const [activeProject, setActiveProject] = useState<number | null>(null)
   // Keeps the carousel in step with the viewer, so that Close always lands on the right card.

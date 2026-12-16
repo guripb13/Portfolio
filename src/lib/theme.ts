@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { shouldReduceMotion } from './motion'
 
 export type Theme = 'dark' | 'light'
 
@@ -30,7 +31,7 @@ export const setTheme = (next: Theme) => {
   theme = next
 
   const root = document.documentElement
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const reduced = shouldReduceMotion()
 
   /** The actual theme change (runs once the browser has captured the "before" snapshot). */
   const apply = () => {

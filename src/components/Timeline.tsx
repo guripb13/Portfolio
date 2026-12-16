@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { gsap, ScrollTrigger, useGSAP } from '../lib/gsap'
 import { resume } from '../data/resume'
+import { getLite } from '../lib/liteMode'
 import GlassCard from './GlassCard'
 
 /** Phones and touch-only screens. Everything marked 'mobile only' below is OFF on desktop (mouse + wide window). */
@@ -13,6 +14,10 @@ export default function Timeline() {
   useGSAP(() => {
     const mm = gsap.matchMedia()
     mm.add('(prefers-reduced-motion: no-preference)', () => {
+      if (getLite()) {
+        gsap.set('.tl-progress', { scaleY: 1 })
+        return
+      }
       gsap.fromTo('.tl-progress', { scaleY: 0 }, { scaleY: 1, ease: 'none', scrollTrigger: { trigger: '.tl-track', start: 'top 60%', end: 'bottom 60%', scrub: true } })
       const cleanups: (() => void)[] = []
       gsap.utils.toArray<HTMLElement>('.tl-item').forEach((item) => {

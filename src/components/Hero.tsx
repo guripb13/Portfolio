@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { gsap, useGSAP } from '../lib/gsap'
 import { resume } from '../data/resume'
+import { getLite } from '../lib/liteMode'
 import GlassCard from './GlassCard'
 import ScatterHeading from './ScatterHeading'
 interface HeroProps {
@@ -91,6 +92,7 @@ export default function Hero({
     if (!isAppLoaded) return
     const mm = gsap.matchMedia()
     mm.add('(prefers-reduced-motion: no-preference)', () => {
+      if (getLite()) return
       gsap.fromTo(
         '.hero-fade',
         { y: 26, opacity: 0 },
@@ -150,7 +152,7 @@ export default function Hero({
       </div>
 
       <div className="hero-copy relative z-10 mx-auto flex min-h-svh w-full max-w-7xl flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+5rem)] pt-[calc(env(safe-area-inset-top)+4.75rem)] sm:px-8 md:grid md:items-center md:gap-8 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] md:px-12 md:pb-[clamp(4.5rem,10svh,7rem)] md:pt-[clamp(6rem,14svh,9rem)] lg:max-w-7xl lg:px-24 lg:grid-cols-[minmax(0,40rem)_auto] lg:justify-center lg:gap-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] xl:justify-normal xl:gap-12">
-        {/* ══════════════ PHONE LAYOUT (below md) ══════════════
+        {/* ════════════════ PHONE LAYOUT (below md) ════════════════
             Portrait view: eyebrow, headline, centered intro, portrait that fills the rest of the screen.
             Landscape view: two columns (text | portrait), see LANDSCAPE_CSS.
             Theme and Share controls are in the mobile header. */}
@@ -176,7 +178,7 @@ export default function Hero({
           />
         </div>
 
-        {/* ══════════════ TABLET LAYOUT (md → below lg) ══════════════
+        {/* ════════════════ TABLET LAYOUT (md → below lg) ════════════════
             Red box   : the dot-matrix headline spans the full width at the top.
             Yellow box: the intro is an "L" – narrow column beside the portrait, then full width underneath.
             Green box : the enlarged portrait floats right, filling the empty cavity of the L. */}
@@ -195,7 +197,7 @@ export default function Hero({
           </div>
         </div>
 
-        {/* ══════════════ DESKTOP LAYOUT (lg and up): unchanged ══════════════ */}
+        {/* ════════════════ DESKTOP LAYOUT (lg and up): unchanged ════════════════ */}
         <div className="hidden w-full lg:block">
           <ScatterHeading text={resume.headline} />
           <p className="hero-fade lg:mt-[clamp(1rem,3.2svh,2rem)] max-w-[52ch] lg:text-[clamp(0.875rem,2.2svh,1.2rem)] leading-relaxed text-mist">
