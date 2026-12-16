@@ -79,9 +79,17 @@ const LANDSCAPE_CSS = `
 }
 `
 
+/** Scroll-linked reveal: it runs from a card entering the bottom of the screen until it is this far up (fractions of the screen height). */
+const REVEAL_END_AT = 0.62
+const REVEAL_SPAN = 0.32
+/** Seconds the reveal takes to catch up with the scroll position: it follows the scroll smoothly instead of stepping with it. */
+const REVEAL_SMOOTH = 0.6
+
 /**
- * About: bento layout with smooth entrance animation triggered while scrolling the first time,
- * matching the fluid, unpinned flow of the mobile view across desktop, tablet, and phone.
+ * About: bento layout whose entrance animation is linked to the scroll the first time the section is reached.
+ * The cards reveal as you scroll to them (and follow smoothly, never in a sudden burst), and once everything has
+ * played the section is a plain static one for the rest of the visit. A section you jump past with the navigation
+ * bar is finished instantly, without being animated (see finishPassedTriggers in Navbar.tsx).
  */
 export default function About() {
   const root = useRef<HTMLElement>(null)
@@ -203,6 +211,23 @@ export default function About() {
 
     const mm = gsap.matchMedia()
 
+    const docTop = (el: HTMLElement) => el.getBoundingClientRect().top + window.scrollY
+
+    /**
+     * Scroll range (in px) over which one card reveals. Normally from the card entering the bottom of the screen until it
+     * is 62% of the way up. A card that already sits low on the screen when the section is reached (the one-screen desktop
+     * bento) could never get that far up, so its range ends when the section top reaches the top of the screen: the
+     * section is always fully revealed once you have arrived at it.
+     */
+    const revealRange = (triggerEl: HTMLElement) => {
+      const vh = window.innerHeight
+      const cardTop = docTop(triggerEl)
+      const sectionTop = docTop(rootEl)
+      let end = cardTop - vh * REVEAL_END_AT
+      if (cardTop - sectionTop < vh * 0.9) end = Math.min(end, sectionTop)
+      return { start: end - vh * REVEAL_SPAN, end }
+    }
+
     const getSequence = () => {
       const cardIntro = rootEl.querySelector<HTMLElement>('[data-step="intro"]')
       const cardPortrait = rootEl.querySelector<HTMLElement>('[data-step="portrait"]')
@@ -259,14 +284,18 @@ export default function About() {
         // In phone landscape it uses its own position, so it animates together with Skills + Languages.
         const triggerEl = isStat6 && cardStat4 && !isPhoneLandscape ? cardStat4 : card
 
-        const tl = gsap.timeline({
+        const tl: gsap.core.Timeline = gsap.timeline({
           defaults: { ease: 'power2.out' },
           scrollTrigger: {
             trigger: triggerEl,
-            start: 'top 88%',
-            once: true,
+            start: () => revealRange(triggerEl).start,
+            end: () => revealRange(triggerEl).end,
+            scrub: REVEAL_SMOOTH,
           },
           onComplete: () => {
+            // Fully revealed: stop following the scroll, so the card stays as it is when you scroll back up
+            gsap.killTweensOf(tl) // the scrub's catch-up tween, so nothing pulls the finished card back
+            tl.scrollTrigger?.kill(false, true) // (revert = false, allowAnimation = true): keep the finished animation as it is
             doneCards.add(card)
             if (doneCards.size === sequence.length) {
               playedRef.current = true
