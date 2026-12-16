@@ -41,6 +41,21 @@ interface NavbarProps {
   isHidden?: boolean
 }
 
+/**
+ * After the page has jumped straight to a section (no scrolling in between), every scroll animation of the sections that
+ * were jumped over is finished at once, without being played: they are behind you, so nobody should see them animate
+ * (or have them run in the background). Animations of the section you land on are left alone and play normally.
+ */
+function finishPassedTriggers() {
+  ScrollTrigger.update()
+  const y = window.scrollY
+  ScrollTrigger.getAll().forEach((st) => {
+    const anim = st.animation
+    if (!anim || st.end > y) return
+    if (anim.progress() < 1) anim.progress(1, false)
+  })
+}
+
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 // Gentler than cubic: used for the veils so they fade in and out without a visible start or stop
@@ -1195,7 +1210,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         jump(targetY)
         ScrollTrigger.update()
         jump(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
-        ScrollTrigger.update()
+        finishPassedTriggers()
       }
       const finish = () => {
         if (token !== morphToken.current) return
@@ -1242,6 +1257,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         if (!switched && progress >= 0.49) {
           switched = true
           scrollTo(targetY)
+          finishPassedTriggers()
         }
         const level =
           progress < 0.4 ? easeInOutSine(progress / 0.4)
