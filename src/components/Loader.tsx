@@ -10,12 +10,12 @@ interface Props {
 
 /* ───────── Tweakable design constants ───────── */
 const CX = 100            // centre of the 200x200 drawing
-const R = 76              // progress ring radius: it IS the orbit line the planets ride on
+const R = 48              // progress ring radius
 const RING_W = 3          // ring thickness
 const FAR = 150           // distance the blobs start from (entry)
 const CORE = 8            // radius where matter is swallowed (exit)
 const LENS = 64           // radius of the glass lens
-const ORBIT = R           // planets and tails ride exactly on the ring line, outside the glass lens with a clear gap
+const ORBIT = 76          // radius the planets and tails revolve on: an invisible outer boundary (no line is drawn), far outside the progress ring
 const BREATHE = 0         // how far each blob drifts in/out while loading. 0 = steady circular orbit, so nothing swings toward or away from the centre (try 3-5 to bring the sway back)
 const BLOB_R = 3.6        // resting blob radius (circle state)
 const ARC = 36            // arc length of a stretched capsule / of the slim line
@@ -605,36 +605,6 @@ export default function Loader({ onReady, onExited }: Props) {
             }}
           />
 
-          {/* the progress ring: it is also the line the planets revolve on. Same layer as the planets, but drawn first, so they ride ON it */}
-          <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 0 }} aria-hidden="true">
-            <defs>
-              <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" style={{ stopColor: 'var(--color-neon-soft, var(--color-neon))' }} />
-                <stop offset="100%" style={{ stopColor: 'var(--color-neon)' }} />
-              </linearGradient>
-            </defs>
-            <circle
-              ref={trackRef}
-              cx={CX} cy={CX} r={R}
-              fill="none"
-              strokeWidth={RING_W}
-              style={{ stroke: 'rgba(128,150,200,.18)' }}
-            />
-
-            <circle
-              ref={arcRef}
-              cx={CX} cy={CX} r={R}
-              fill="none"
-              stroke="url(#ld-ring)"
-              strokeWidth={RING_W}
-              strokeLinecap="round"
-              strokeDasharray={C}
-              strokeDashoffset={C}
-              transform={`rotate(-90 ${CX} ${CX})`}
-              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px rgb(var(--accent) / .7))' }}
-            />
-          </svg>
-
           <svg
             viewBox="0 0 200 200"
             className="absolute inset-0 w-full h-full overflow-visible"
@@ -700,6 +670,10 @@ export default function Loader({ onReady, onExited }: Props) {
 
           <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 2 }}>
             <defs>
+              <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" style={{ stopColor: 'var(--color-neon-soft, var(--color-neon))' }} />
+                <stop offset="100%" style={{ stopColor: 'var(--color-neon)' }} />
+              </linearGradient>
               <linearGradient id="ld-txt" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" style={{ stopColor: 'var(--color-frost)' }} />
                 <stop offset=".55" style={{ stopColor: 'var(--color-frost)', stopOpacity: 0.88 }} />
@@ -747,6 +721,27 @@ export default function Loader({ onReady, onExited }: Props) {
                 </feMerge>
               </filter>
             </defs>
+
+            <circle
+              ref={trackRef}
+              cx={CX} cy={CX} r={R}
+              fill="none"
+              strokeWidth={RING_W}
+              style={{ stroke: 'rgba(128,150,200,.18)' }}
+            />
+
+            <circle
+              ref={arcRef}
+              cx={CX} cy={CX} r={R}
+              fill="none"
+              stroke="url(#ld-ring)"
+              strokeWidth={RING_W}
+              strokeLinecap="round"
+              strokeDasharray={C}
+              strokeDashoffset={C}
+              transform={`rotate(-90 ${CX} ${CX})`}
+              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px rgb(var(--accent) / .7))' }}
+            />
 
             {/* Percentage in the middle of the ring */}
             <text
