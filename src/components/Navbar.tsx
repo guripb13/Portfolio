@@ -33,8 +33,8 @@ const GLASS_MORPH_BLUR = 2.5
 
 // Real morph (View Transitions): the source view dissolves into the destination view.
 const MORPH_MS = 560
-const MORPH_BLUR_DESKTOP = 6
-const MORPH_BLUR_MOBILE = 4
+const MORPH_BLUR_DESKTOP = 4
+const MORPH_BLUR_MOBILE = 0
 const canViewTransition = () => typeof (document as Document & { startViewTransition?: unknown }).startViewTransition === 'function'
 
 interface NavbarProps {
@@ -202,20 +202,20 @@ const NAV_FIX_CSS = `
 
 /* Section morph (View Transitions): the old view and the new view are real snapshots of the page. The old one softens,
    shrinks a hair and fades out while the new one comes in from slightly larger, focusing and fading in. Both use the
-   same symmetric curve with plus-lighter, so every pixel is exactly (1-t) old + t new: no flash, no dip, no white. */
+   same ease-in curve with plus-lighter, so every pixel is exactly (1-t) old + t new: no flash, no dip, no white. */
 @keyframes nav-morph-out {
   from { opacity: 1; filter: blur(0px); transform: scale(1); }
-  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 6px)); transform: scale(0.98); }
+  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 6px)); transform: scale(0.99); }
 }
 @keyframes nav-morph-in {
-  from { opacity: 0; filter: blur(var(--nav-morph-blur, 6px)); transform: scale(1.025); }
+  from { opacity: 0; filter: blur(var(--nav-morph-blur, 6px)); transform: scale(1.012); }
   to   { opacity: 1; filter: blur(0px); transform: scale(1); }
 }
 html.nav-morph::view-transition-group(root) { animation-duration: var(--nav-morph-ms, 1000ms); }
 html.nav-morph::view-transition-old(root),
 html.nav-morph::view-transition-new(root) {
   animation-duration: var(--nav-morph-ms, 1000ms);
-  animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+  animation-timing-function: cubic-bezier(0.42, 0, 1, 1);
   animation-fill-mode: both;
   mix-blend-mode: plus-lighter;
   transform-origin: 50% 50%;
