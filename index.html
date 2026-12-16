@@ -34,7 +34,7 @@
         color: #0b1226;
       }
       #boot.boot-out { opacity: 0; pointer-events: none }
-      #boot .boot-box { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 24px; opacity: 0; animation: boot-in .3s ease 1s forwards } /* nothing but the background for the first second: a fast load never shows a loader */
+      #boot .boot-box { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 24px; opacity: 0; animation: boot-in .3s ease 2s forwards } /* nothing but the background for the first 2 seconds: a fast load never shows a loader */
       #boot.boot-js .boot-box { display: none } /* the page script is running and shows the real loader itself */
       #boot .boot-ring { width: min(58vw, 15rem); aspect-ratio: 1; position: relative }
       #boot .boot-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
@@ -86,8 +86,8 @@
       <div class="boot-box">
         <div class="boot-ring" aria-hidden="true">
           <svg viewBox="0 0 200 200">
-            <circle cx="100" cy="100" r="76" fill="none" stroke="rgba(128,150,200,.18)" stroke-width="3" />
-            <circle class="boot-spin" cx="100" cy="100" r="76" fill="none" stroke="#3d8bff" stroke-width="3" stroke-linecap="round" stroke-dasharray="119 358" />
+            <circle cx="100" cy="100" r="48" fill="none" stroke="rgba(128,150,200,.18)" stroke-width="3" />
+            <circle class="boot-spin" cx="100" cy="100" r="48" fill="none" stroke="#3d8bff" stroke-width="3" stroke-linecap="round" stroke-dasharray="76 226" />
             <text class="boot-label" x="100" y="101" text-anchor="middle" dominant-baseline="central" font-size="9" font-weight="500" letter-spacing=".6" fill="currentColor" font-family="'Instrument Sans', system-ui, sans-serif">Loading</text>
           </svg>
         </div>
