@@ -28,11 +28,11 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
 type VeilMode = 'blur' | 'glass'
 
 // Fallback morph (jump that skips a section, no View Transitions): total time in seconds and the blur at its peak, in px
-const GLASS_MORPH_DURATION = 0.9
+const GLASS_MORPH_DURATION = 0.55
 const GLASS_MORPH_BLUR = 2.5
 
 // Real morph (View Transitions): the source view dissolves into the destination view.
-const MORPH_MS = 1000
+const MORPH_MS = 560
 const MORPH_BLUR_DESKTOP = 6
 const MORPH_BLUR_MOBILE = 4
 const canViewTransition = () => typeof (document as Document & { startViewTransition?: unknown }).startViewTransition === 'function'
@@ -62,8 +62,8 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2
 const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2
 
 // Minimum and maximum scroll time in seconds.
-const MIN_DURATION = 0.95
-const MAX_DURATION = 1.9
+const MIN_DURATION = 0.6
+const MAX_DURATION = 1.15
 
 const NAV_REACH = 90
 const BORDER = 1.5
