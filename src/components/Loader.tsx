@@ -15,8 +15,8 @@ const RING_W = 3          // ring thickness
 const FAR = 150           // distance the blobs start from (entry)
 const CORE = 8            // radius where matter is swallowed (exit)
 const LENS = 64           // radius of the glass lens
-const ORBIT = 76          // radius the planets and tails revolve on: an invisible outer boundary (no line is drawn), far outside the progress ring
-const BREATHE = 0         // how far each blob drifts in/out while loading. 0 = steady circular orbit, so nothing swings toward or away from the centre (try 3-5 to bring the sway back)
+const ORBIT = 88          // radius the planets and tails revolve on: an invisible outer boundary (no line is drawn), hovering in the space well clear of the glass circle (radius 64)
+const BREATHE = 1.5       // how far each blob gently drifts in/out while loading, so it hovers in the space instead of sliding on a rail (0 = perfectly steady circle)
 const BLOB_R = 3.6        // resting blob radius (circle state)
 const ARC = 36            // arc length of a stretched capsule / of the slim line
 const TILT = 0            // max tilt of a capsule while loading, in degrees. 0 = the tail always trails straight behind along the orbit, never swings toward the centre
@@ -65,8 +65,8 @@ const TAIL_MAX_LEN = 62   // cap (viewBox units) so the fast exit spin never dra
 const TAIL_TAPER = 1.1    // shape of the point: 1 = straight cone, higher = sharper needle-like point
 const TAIL_V0 = 6         // speed (units/s) where the tail starts to grow...
 const TAIL_V1 = 40        // ...and where it is fully formed
-const TAIL_STEPS = IS_LITE ? 12 : 22 // points along the tail (more = smoother curve)
-const BODY_STEPS = IS_LITE ? 5 : 10  // points along the rounded body
+const TAIL_STEPS = IS_LITE ? 16 : 26 // points along the tail (more = smoother curve)
+const BODY_STEPS = IS_LITE ? 6 : 10  // points along the rounded body
 const DOTS = [{}, {}, {}, {}] // one per blob; colours live in GRADS
 const GRAD_STOPS = 11    // colour stops per ball; more = a smoother, more even colour change from front to tail tip
 const FADE_FROM = 0.25   // where along the ball (0 = front, 1 = tail tip) the tail starts to fade out
@@ -321,8 +321,8 @@ export default function Loader({ onReady, onExited }: Props) {
         for (let idx = 0; idx < NP; idx++) {
           const nx = -ty[idx] * pw[idx]
           const ny = tx[idx] * pw[idx]
-          left.push(`${(px[idx] + nx).toFixed(1)} ${(py[idx] + ny).toFixed(1)}`)
-          right.push(`${(px[idx] - nx).toFixed(1)} ${(py[idx] - ny).toFixed(1)}`)
+          left.push(`${(px[idx] + nx).toFixed(2)} ${(py[idx] + ny).toFixed(2)}`)
+          right.push(`${(px[idx] - nx).toFixed(2)} ${(py[idx] - ny).toFixed(2)}`)
         }
         const front = left[0]
         const d =
@@ -375,8 +375,8 @@ export default function Loader({ onReady, onExited }: Props) {
         const s = lerp(sFlow, 1, approach)
 
         const breathe = Math.sin(T * 1.1 + i * 1.9)
-        // While loading the orbit radius stays constant, so the tails follow the circle and are never pulled inward.
-        // The inward pull only happens in the exit animation (at 100%), through `approach` and `fall` below.
+        // While loading the planets hover: a tiny, slow in/out drift around the orbit radius (BREATHE).
+        // The big inward pull only happens in the exit animation (at 100%), through `approach` and `fall` below.
         const orbitR = ORBIT + breathe * BREATHE * (1 - 0.6 * sFlow) * (1 - approach)
         let rho = lerp(FAR, orbitR, near)
         rho = lerp(rho, NEAR, approach)
