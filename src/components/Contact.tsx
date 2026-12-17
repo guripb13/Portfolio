@@ -48,7 +48,6 @@ export default function Contact() {
               </svg>
               <span>{copyStatus === 'copied' ? 'Email copied' : copyStatus === 'failed' ? 'Could not copy' : 'Copy email'}</span>
             </button>
-            <span aria-hidden="true" className="absolute left-1/2 top-[calc(100%-0.35rem)] size-3 -translate-x-1/2 rotate-45 border-b border-r border-white/15 bg-deep" />
           </div>
           <span className="sr-only" role="status" aria-live="polite">
             {copyStatus === 'copied' ? 'Email address copied to clipboard' : copyStatus === 'failed' ? 'Could not copy the email address' : ''}

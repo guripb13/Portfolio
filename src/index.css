@@ -133,16 +133,16 @@ h1, h2, h3 { font-family: var(--font-display); line-height: 1.02; letter-spacing
 .email-copy-popover {
   visibility: hidden;
   opacity: 0;
-  pointer-events: none;
+  pointer-events: auto;
   transform: translate(-50%, .3rem);
-  transition: opacity .18s ease, transform .18s ease, visibility .18s ease;
+  transition: opacity .18s ease 1s, transform .18s ease 1s, visibility 0s linear 1s;
 }
 .email-copy-wrap:hover .email-copy-popover,
 .email-copy-wrap:focus-within .email-copy-popover {
   visibility: visible;
   opacity: 1;
-  pointer-events: auto;
   transform: translate(-50%, 0);
+  transition-delay: 0s;
 }
 @media (hover: none) {
   .email-copy-popover {
@@ -150,6 +150,7 @@ h1, h2, h3 { font-family: var(--font-display); line-height: 1.02; letter-spacing
     opacity: 1;
     pointer-events: auto;
     transform: translate(-50%, 0);
+    transition-delay: 0s;
   }
 }
 
