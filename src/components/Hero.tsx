@@ -117,18 +117,6 @@ export default function Hero({
         ease: 'none',
         scrollTrigger: { trigger: root.current, start: 'top top', end: '30% top', scrub: true },
       })
-      gsap.timeline({
-        scrollTrigger: { trigger: root.current, start: 'top top', end: '30% top', scrub: true },
-      })
-        .fromTo(
-          '.hero-fade, .hero-blur-target',
-          { filter: 'blur(0px)' },
-          { filter: 'blur(3px)', duration: 0.5, ease: 'sine.inOut' },
-        )
-        .to(
-          '.hero-fade, .hero-blur-target',
-          { filter: 'blur(0px)', duration: 0.5, ease: 'sine.inOut' },
-        )
     })
     return () => mm.revert()
   }, { scope: root, dependencies: [isAppLoaded] })

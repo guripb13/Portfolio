@@ -24,27 +24,21 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
  *  - 'blur'  : the original strong blur, used when moving to a neighbouring section (About ↔ Work ↔ Experience ↔ Contact)
  *  - 'glass' : fallback for a skipped section on browsers without View Transitions: a touch of blur and a fade through
  *              the page's own background colour (never white on the dark theme)
- *  - 'gaussian': a far jump to or from the home screen (Hero): a smooth Gaussian blur fades in, the page cuts to the
- *              destination while it is covered, and the blur fades away. Never a morph.
+ *  - 'dissolve': lightweight fallback for moving to or from Home: a near-transparent page-colour fade with no blur.
  *
  * When a section is skipped and the browser supports View Transitions, the page does NOT use the veil at all: the browser
  * snapshots the current view, cuts to the destination and cross-dissolves the two real views (see MORPH_* below).
- * The one exception is the home screen (Hero): a far jump to or from it never morphs and uses the 'gaussian' veil.
+ * Home uses the same fast view-transition dissolve as every other section, never a heavy Gaussian veil.
  */
-type VeilMode = 'blur' | 'glass' | 'gaussian'
+type VeilMode = 'blur' | 'glass' | 'dissolve'
 
 // Fallback morph (jump that skips a section, no View Transitions): total time in seconds and the blur at its peak, in px
 const GLASS_MORPH_DURATION = 0.55
 const GLASS_MORPH_BLUR = 2.5
 
-// Far jump to or from the home screen (Hero): peak Gaussian blur in px and total time in seconds. Never a morph.
-const GAUSSIAN_SPEED = 1.7
-const GAUSSIAN_DURATION = 0.55 / GAUSSIAN_SPEED
-const GAUSSIAN_BLUR_DESKTOP = 12
-const GAUSSIAN_BLUR_MOBILE = 7
-
 // Real morph (View Transitions): the source view dissolves into the destination view.
 const MORPH_MS = 700
+const HOME_MORPH_MS = 480
 const MORPH_BLUR_DESKTOP = 8
 const MORPH_BLUR_MOBILE = 0
 // Blur of the paired cards and headings at the moment they are most out of focus, in px
@@ -304,8 +298,8 @@ html.nav-morph::view-transition-new(*) { width: 100%; height: 100%; object-fit: 
 /* A paired card is captured on its own, without the page behind it, so its backdrop blur has nothing to blur and would
    paint as a pale, square-cornered plate. The blur is switched off on the paired cards for the length of the morph. */
 html.nav-morph [style*="view-transition-name: morph-"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-/* The pairs rack focus while they travel: the card you leave softens into a Gaussian blur as it fades, and the card you land on
-   starts out of focus and sharpens into place. The arriving card stays fully opaque (only the leaving one fades over it), so
+/* The pairs rack focus while they travel: the card you leave softens as it fades, and the card you land on
+   starts slightly out of focus and sharpens into place. The arriving card stays fully opaque (only the leaving one fades over it), so
    there is still no blend mode and no see-through dip, and exactly one card is ever visible in each spot. */
 @keyframes nav-morph-pair-fade { from { opacity: 1; } to { opacity: 0; } }
 @keyframes nav-morph-pair-blur-out { from { filter: blur(0px); } to { filter: blur(var(--nav-morph-pair-blur, 0px)); } }
@@ -344,8 +338,8 @@ html.nav-morph::view-transition-new(site-top) { animation: none; mix-blend-mode:
 `
 
 /**
- * Floating glass pill navigation. The Home section uses a Gaussian blur transition; all other section
- * changes use a content morph when View Transitions are available.
+ * Floating glass pill navigation. Home and every other section use the same lightweight content
+ * dissolve/morph when View Transitions are available.
  */
 export default function Navbar({ isHidden = false }: NavbarProps) {
   const lenis = useLenis()
@@ -822,23 +816,25 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    // Increase blur radius in fine increments through the home transition so detail progressively falls out of focus.
+    // Increase blur radius in fine increments through neighbouring and glass transitions.
     const blurPx = Math.round(progress * maxBlurPx * 10) / 10
     const isLight = document.documentElement.getAttribute('data-theme') === 'light'
+    const p = Math.round(progress * 100) / 100
 
     let filterVal: string
     let tint: string
     let sheen: string
     if (mode === 'glass') {
-      const p = Math.round(progress * 100) / 100
       // Covers the cut to the destination with the page's own background colour (near-black in dark mode, soft white
       // only in light mode), so nothing ever glows white on the dark theme.
       filterVal = `blur(${blurPx}px)`
       tint = isLight ? `rgba(238, 242, 251, ${(p * 0.6).toFixed(3)})` : `rgba(5, 6, 13, ${(p * 0.6).toFixed(3)})`
       sheen = 'none'
-    } else if (mode === 'gaussian') {
-      filterVal = `blur(${blurPx}px)`
-      tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 10) / 100).toFixed(2)})`
+    } else if (mode === 'dissolve') {
+      filterVal = 'none'
+      tint = isLight
+        ? `rgba(238, 242, 251, ${(p * 0.42).toFixed(3)})`
+        : `rgba(5, 6, 13, ${(p * 0.42).toFixed(3)})`
       sheen = 'none'
     } else {
       filterVal = `blur(${blurPx}px)`
@@ -1315,22 +1311,28 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const vh = window.innerHeight || 800
     const screenHops = distance / vh
 
-    // Keep the Home exception regardless of whether the target is adjacent or several sections away.
-    const farHome = fromIdx === 0 || toIdx === 0
-    const mode: VeilMode = farHome ? 'gaussian' : 'glass'
+    const homeMove = fromIdx === 0 || toIdx === 0
+    const mode: VeilMode = homeMove ? 'dissolve' : 'glass'
 
     // Every non-home section change uses a true morph when supported: the page cuts to the destination and the
     // browser dissolves both views, with paired cards and headings morphing into their counterparts.
-    if (!farHome && canViewTransition()) {
+    if (canViewTransition()) {
       const root = document.documentElement
       const token = ++morphToken.current
       applyVeil(0, 0)
-      root.style.setProperty('--nav-morph-ms', `${MORPH_MS}ms`)
-      root.style.setProperty('--nav-morph-blur', `${window.innerWidth < 768 ? MORPH_BLUR_MOBILE : MORPH_BLUR_DESKTOP}px`)
-      root.style.setProperty('--nav-morph-pair-blur', `${window.innerWidth < 768 ? MORPH_PAIR_BLUR_MOBILE : MORPH_PAIR_BLUR_DESKTOP}px`)
+      const morphMs = homeMove ? HOME_MORPH_MS : MORPH_MS
+      const rootBlur = homeMove
+        ? 0
+        : (window.innerWidth < 768 ? MORPH_BLUR_MOBILE : MORPH_BLUR_DESKTOP)
+      const pairBlur = homeMove
+        ? 0
+        : (window.innerWidth < 768 ? MORPH_PAIR_BLUR_MOBILE : MORPH_PAIR_BLUR_DESKTOP)
+      root.style.setProperty('--nav-morph-ms', `${morphMs}ms`)
+      root.style.setProperty('--nav-morph-blur', `${rootBlur}px`)
+      root.style.setProperty('--nav-morph-pair-blur', `${pairBlur}px`)
       root.classList.add('nav-morph')
       if (window.innerWidth < 768) root.classList.add('nav-morph-lite')
-      lockSpy(MORPH_MS + 500)
+      lockSpy(morphMs + 500)
 
       // Elements that morph: name the biggest cards and headings on screen now ...
       const cardPairs = window.innerWidth < 768 ? MORPH_CARDS_MOBILE : MORPH_CARDS_DESKTOP
@@ -1386,20 +1388,18 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    // Neighbouring hops: far jumps get a longer scroll and a stronger blur, short hops get less.
-    // Skipped section ('glass'): NO scrolling at all. The glass fades in, the page switches to the destination while it is
-    // covered, and the glass fades away: a morph instead of a translation. Fixed, short duration.
-    // Far jump to or from home ('gaussian'): the same cut under the veil, but with a smooth, strong Gaussian blur.
+    // The no-View-Transitions fallback cuts while lightly covered. Home uses a blur-free colour dissolve;
+    // skipped sections use a very short, subdued glass fade.
     const duration =
-      mode === 'gaussian' ? GAUSSIAN_DURATION
+      mode === 'dissolve' ? 0.42
       : mode === 'glass' ? GLASS_MORPH_DURATION
       : clamp(0.5 + screenHops * 0.14, MIN_DURATION, MAX_DURATION)
     const maxBlur =
-      mode === 'gaussian' ? (window.innerWidth < 768 ? GAUSSIAN_BLUR_MOBILE : GAUSSIAN_BLUR_DESKTOP)
+      mode === 'dissolve' ? 0
       : mode === 'glass' ? GLASS_MORPH_BLUR
       : clamp(1.5 + screenHops * 0.8, 2, 4.5)
     const fade = Math.min(0.5, duration * 0.4) // fade in and out of the blur: a share of the glide, so short glides stay quick
-    let switched = false // glass / gaussian mode: has the page already cut to the destination?
+    let switched = false // covered fallback mode: has the page already cut to the destination?
     let lite = false // blur mode: are the cards' own backdrop blurs switched off right now?
     const setLite = (on: boolean) => {
       if (on === lite) return
@@ -1428,7 +1428,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       lastTick = now
       const progress = clamp(elapsed / duration, 0, 1)
 
-      if (mode === 'glass' || mode === 'gaussian') {
+      if (mode === 'glass' || mode === 'dissolve') {
         // Veil in (0 → 40%), hold while the page cuts to the destination (40 → 58%), veil out (58 → 100%)
         if (!switched && progress >= 0.49) {
           switched = true
