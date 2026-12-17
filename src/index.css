@@ -664,6 +664,23 @@ html.lite-mode textarea {
   cursor: pointer !important;
 }
 
+/* Everything else "prefers-reduced-motion: reduce" already turns off on this site, forced on manually */
+html.lite-mode .gemini-conic-stream,
+html.lite-mode .gemini-aura-ambient {
+  animation: none !important;
+}
+html.lite-mode .scroll-line { animation: none; }
+html.lite-mode .bd-layer .bd-wash,
+html.lite-mode .bd-layer .bd-card,
+html.lite-mode .bd-layer[data-leaving="true"] .bd-wash,
+html.lite-mode .bd-layer[data-leaving="true"] .bd-card { animation-duration: .01s; }
+html.lite-mode .bd-kenburns { animation: none; }
+html.lite-mode .tl-card .tl-ring,
+html.lite-mode .tl-card .tl-halo { animation: none; }
+html.lite-mode .top-arrow-path { transition: none; }
+html.lite-mode .top-btn.is-glow .top-btn-ring,
+html.lite-mode .top-btn.is-glow .top-btn-halo { animation: none; opacity: 0; }
+
 /* ───────── Experience cards: hover glow with an orbiting light ───────── */
 
 /* A registered angle lets CSS animate the gradient's rotation directly */
@@ -1188,27 +1205,6 @@ html[data-theme="light"] .cursor-dot {
   padding: .7rem 1rem !important;
   font-size: .875rem;
   pointer-events: auto;
-}
-
-/* Theme and animation toggles form one capsule while remaining separate controls. */
-.header-toggle-pair { gap: 4px; }
-.header-toggle-pair > .hdr-btn {
-  border-color: rgb(var(--accent) / .24) !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 3px 10px rgb(var(--accent) / .08) !important;
-}
-.header-toggle-pair > .hdr-btn:first-child {
-  border-radius: 999px 18px 18px 999px !important;
-}
-.header-toggle-pair > .hdr-btn:last-child {
-  border-radius: 18px 999px 999px 18px !important;
-}
-.header-toggle-pair > .hdr-btn:focus-visible {
-  outline-offset: 3px;
-}
-@media (hover: hover) {
-  .header-toggle-pair > .hdr-btn:hover {
-    border-color: rgb(var(--accent) / .42) !important;
-  }
 }
 
 /* Tablet widths: round icon buttons, so the back-to-top button has room beside the pill */
