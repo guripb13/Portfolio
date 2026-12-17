@@ -40,8 +40,8 @@ const GAUSSIAN_BLUR_DESKTOP = 14
 const GAUSSIAN_BLUR_MOBILE = 8
 
 // Real morph (View Transitions): the source view dissolves into the destination view.
-const MORPH_MS = 600
-const MORPH_BLUR_DESKTOP = 4
+const MORPH_MS = 700
+const MORPH_BLUR_DESKTOP = 8
 const MORPH_BLUR_MOBILE = 0
 // Blur of the paired cards and headings at the moment they are most out of focus, in px
 const MORPH_PAIR_BLUR_DESKTOP = 12
@@ -55,6 +55,8 @@ interface NavbarProps {
 const MORPH_CARD = '.glass'
 const MORPH_HEAD = 'h2'
 const MORPH_ANY = `${MORPH_CARD}, ${MORPH_HEAD}`
+// Pictures never morph: an element that is, or contains, one of these is left out (it just dissolves with the page)
+const MORPH_SKIP = 'img, picture, video, canvas, [data-no-morph]'
 const MORPH_CARDS_DESKTOP = 4
 const MORPH_CARDS_MOBILE = 2
 const setMorphName = (el: HTMLElement, name: string) => el.style.setProperty('view-transition-name', name)
@@ -66,6 +68,7 @@ const clearMorphName = (el: HTMLElement) => el.style.removeProperty('view-transi
  * and reshapes into its counterpart while the pages dissolve underneath, instead of two screenshots simply being laid
  * over each other. Cards pair with cards and headings with headings, so nothing is stretched into a very different shape.
  * Few, large elements only: every one is a separate layer, and phones have little room for layers.
+ * Anything that is or contains a picture is never picked (see MORPH_SKIP).
  */
 function pickMorphElements(scope: HTMLElement | null, selector: string, max: number, needVisible: boolean): HTMLElement[] {
   if (!scope) return []
@@ -73,6 +76,7 @@ function pickMorphElements(scope: HTMLElement | null, selector: string, max: num
   return Array.from(scope.querySelectorAll<HTMLElement>(selector))
     .filter((el) => {
       if (el.parentElement?.closest(MORPH_ANY)) return false // only outermost elements
+      if (el.matches(MORPH_SKIP) || el.querySelector(MORPH_SKIP)) return false // pictures never morph
       const r = el.getBoundingClientRect()
       if (r.width < 80 || r.height < 40) return false
       const shown = Math.min(r.bottom, vh) - Math.max(r.top, 0)
@@ -96,17 +100,23 @@ function sectionAtMiddle(): HTMLElement | null {
 }
 
 /**
- * After the page has jumped straight to a section (no scrolling in between), every scroll animation of the sections that
- * were jumped over is finished at once, without being played: they are behind you, so nobody should see them animate
- * (or have them run in the background). Animations of the section you land on are left alone and play normally.
+ * After the page has jumped straight to a section (no scrolling in between), the scroll animations of everything that is
+ * now behind you OR already on screen are finished at once, without being played: nobody should see the destination's
+ * entrance animations (cards lifting, chips popping, counters ticking) start AFTER the cut, which is what made the
+ * elements scatter and re-assemble when a morph ended. Scrubbed animations are only finished once they are fully passed;
+ * the others as soon as their start line has been crossed. Animations of sections still below the screen are left alone.
+ *
+ * `pending` must be taken with ScrollTrigger.getAll() BEFORE the jump: a `once` trigger removes itself from that list the
+ * moment it fires, and the jump itself fires them.
  */
-function finishPassedTriggers() {
+function finishPassedTriggers(pending: ScrollTrigger[] = ScrollTrigger.getAll()) {
   ScrollTrigger.update()
   const y = window.scrollY
-  ScrollTrigger.getAll().forEach((st) => {
+  pending.forEach((st) => {
     const anim = st.animation
-    if (!anim || st.end > y) return
-    if (anim.progress() < 1) anim.progress(1, false)
+    if (!anim) return
+    const reached = st.vars.scrub ? st.end <= y : st.start <= y
+    if (reached && anim.progress() < 1) anim.progress(1, false)
   })
 }
 
@@ -116,8 +126,8 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2
 const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2
 
 // Minimum and maximum scroll time in seconds.
-const MIN_DURATION = 0.6
-const MAX_DURATION = 1.15
+const MIN_DURATION = 0.7
+const MAX_DURATION = 1.25
 
 const NAV_REACH = 90
 const BORDER = 1.5
@@ -255,23 +265,24 @@ const NAV_FIX_CSS = `
 .gemini-aura-ambient { filter: blur(16px); }
 
 /* Section morph (View Transitions): the old view and the new view are real snapshots of the page. The old one softens,
-   shrinks a hair and fades out while the new one comes in from slightly larger, focusing and fading in. Both use the
-   same ease-in curve, so every pixel is exactly (1-t) old + t new: no flash, no dip, no white. */
+   shrinks a hair and fades out while the new one starts slightly larger and out of focus, then focuses and settles into
+   place underneath it. Both share one ease-in-out curve, so the whole page (backgrounds included) is visibly half-way
+   between the two views in the middle of the morph, instead of staying on the old one until the very end. */
 @keyframes nav-morph-out {
   from { opacity: 1; filter: blur(0px); transform: scale(1); }
-  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 0px)); transform: scale(0.99); }
+  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 0px)); transform: scale(0.985); }
 }
 @keyframes nav-morph-in {
-  from { transform: scale(1.012); }
-  to   { transform: scale(1); }
+  from { filter: blur(var(--nav-morph-blur, 0px)); transform: scale(1.02); }
+  to   { filter: blur(0px); transform: scale(1); }
 }
 /* The destination stays fully opaque the whole time and only the old view fades away over it: the same exact cross-dissolve,
    but one moving layer instead of two blended ones (no blend mode), which is what keeps it smooth on phones. */
-html.nav-morph::view-transition-group(root) { animation-duration: var(--nav-morph-ms, 600ms); }
+html.nav-morph::view-transition-group(root) { animation-duration: var(--nav-morph-ms, 700ms); }
 html.nav-morph::view-transition-old(root),
 html.nav-morph::view-transition-new(root) {
-  animation-duration: var(--nav-morph-ms, 600ms);
-  animation-timing-function: cubic-bezier(0.42, 0, 1, 1);
+  animation-duration: var(--nav-morph-ms, 700ms);
+  animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
   animation-fill-mode: both;
   mix-blend-mode: normal;
   transform-origin: 50% 50%;
@@ -280,7 +291,7 @@ html.nav-morph::view-transition-old(root) { animation-name: nav-morph-out; z-ind
 html.nav-morph::view-transition-new(root) { animation-name: nav-morph-in; }
 /* The paired cards and headings: each one travels from its place to its counterpart's place and reshapes, crossfading */
 html.nav-morph::view-transition-group(*) {
-  animation-duration: var(--nav-morph-ms, 600ms);
+  animation-duration: var(--nav-morph-ms, 700ms);
   animation-timing-function: cubic-bezier(0.5, 0, 0.35, 1);
   animation-fill-mode: both;
 }
@@ -309,6 +320,10 @@ html.nav-morph::view-transition-new(*) {
 /* Phones only: the frosted backdrop blur of the cards is re-computed on every frame of the live destination view, which is the
    most expensive thing in the morph. It is switched off for the length of the morph (about half a second). */
 html.nav-morph-lite section, html.nav-morph-lite section * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* Neighbouring glide: while the blur veil is strong (the middle of the glide, when the page moves fastest), the cards' own
+   frosted backdrop blur is switched off, so the GPU re-blurs the screen once per frame instead of once per card. It is
+   switched on and off only while the veil hides the change. */
+html.nav-glide-lite section, html.nav-glide-lite section * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 /* The floating navigation stays crisp and live: it is lifted out of the dissolve */
 html.nav-morph [data-vt="nav"] { view-transition-name: site-nav; }
 html.nav-morph [data-vt="bar"] { view-transition-name: site-bar; }
@@ -1127,6 +1142,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       }
       document.documentElement.removeAttribute('data-nav-highlight-dragging')
       document.documentElement.style.removeProperty('--cursor-toggle-glide-blur')
+      document.documentElement.classList.remove('nav-glide-lite')
       if (glideRef.current) {
         gsap.ticker.remove(glideRef.current)
         glideRef.current = null
@@ -1203,6 +1219,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         gsap.ticker.remove(glideRef.current)
         glideRef.current = null
         applyVeil(0, 0)
+        document.documentElement.classList.remove('nav-glide-lite')
         document.documentElement.removeAttribute('data-nav-gliding')
         window.dispatchEvent(new CustomEvent('nav-glide-end'))
         unlockSpy()
@@ -1245,7 +1262,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     morphNames.current.forEach(clearMorphName)
     morphNames.current = []
     morphToken.current++
-    document.documentElement.classList.remove('nav-morph', 'nav-morph-lite')
+    document.documentElement.classList.remove('nav-morph', 'nav-morph-lite', 'nav-glide-lite')
 
     // Stop any existing transition
     if (glideRef.current) {
@@ -1293,7 +1310,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       root.style.setProperty('--nav-morph-pair-blur', `${window.innerWidth < 768 ? MORPH_PAIR_BLUR_MOBILE : MORPH_PAIR_BLUR_DESKTOP}px`)
       root.classList.add('nav-morph')
       if (window.innerWidth < 768) root.classList.add('nav-morph-lite')
-      lockSpy(MORPH_MS + 350)
+      lockSpy(MORPH_MS + 500)
 
       // Elements that morph: name the biggest cards and headings on screen now ...
       const cardPairs = window.innerWidth < 768 ? MORPH_CARDS_MOBILE : MORPH_CARDS_DESKTOP
@@ -1309,11 +1326,16 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         else window.scrollTo(0, y)
       }
       // Runs while the old view is frozen in the snapshot: cut to the destination and land exactly on it
-      const land = () => {
+      const land = async () => {
+        // Every scroll animation that exists now: taken BEFORE the jump, because the jump fires (and removes) the `once` ones
+        const pending = ScrollTrigger.getAll()
+        // The corner image of the destination section is put in place right now, so it is part of the new view
+        window.dispatchEvent(new CustomEvent('backdrop-sync', { detail: { id } }))
         jump(targetY)
         ScrollTrigger.update()
         jump(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
-        finishPassedTriggers()
+        // The destination is shown fully built: its entrance animations are finished, not started after the cut
+        finishPassedTriggers(pending)
         // ... and, in the destination, give the same names to its biggest ones (names must be unique within a view)
         morphNames.current.forEach(clearMorphName)
         const toCards = pickMorphElements(el, MORPH_CARD, fromCards.length, false)
@@ -1321,6 +1343,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         toCards.forEach((n, i) => setMorphName(n, `morph-c${i}`))
         toHeads.forEach((n, i) => setMorphName(n, `morph-h${i}`))
         morphNames.current = [...toCards, ...toHeads]
+        // A short beat so React can finish painting the destination before the browser takes its picture
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 50))
       }
       const finish = () => {
         if (token !== morphToken.current) return
@@ -1332,11 +1356,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         window.setTimeout(unlockSpy, 50)
       }
       try {
-        const vt = (document as Document & { startViewTransition: (cb: () => void) => { finished: Promise<unknown> } })
+        const vt = (document as Document & { startViewTransition: (cb: () => Promise<void>) => { finished: Promise<unknown> } })
           .startViewTransition(land)
         vt.finished.then(finish, finish)
       } catch {
-        land()
+        void land()
         finish()
       }
       return
@@ -1349,34 +1373,49 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const duration =
       mode === 'gaussian' ? GAUSSIAN_DURATION
       : mode === 'glass' ? GLASS_MORPH_DURATION
-      : clamp(0.85 + screenHops * 0.22, MIN_DURATION, MAX_DURATION)
+      : clamp(0.9 + screenHops * 0.22, MIN_DURATION, MAX_DURATION)
     const maxBlur =
       mode === 'gaussian' ? (window.innerWidth < 768 ? GAUSSIAN_BLUR_MOBILE : GAUSSIAN_BLUR_DESKTOP)
       : mode === 'glass' ? GLASS_MORPH_BLUR
       : clamp(1.5 + screenHops * 0.8, 2, 4.5)
     const fade = 0.5 // soft, slow fade in and out of the (now light) blur
     let switched = false // glass / gaussian mode: has the page already cut to the destination?
+    let lite = false // blur mode: are the cards' own backdrop blurs switched off right now?
+    const setLite = (on: boolean) => {
+      if (on === lite) return
+      lite = on
+      document.documentElement.classList.toggle('nav-glide-lite', on)
+    }
 
-    lockSpy((duration + 0.25) * 1000)
+    lockSpy((duration + 0.6) * 1000)
 
-    const startTime = gsap.ticker.time
     const startY = currentY
     const scrollTo = (y: number) => {
       if (lenis) lenis.scrollTo(y, { immediate: true })
       else window.scrollTo(0, y)
     }
 
+    // The glide's own clock. It starts on the first frame it runs (not at the click, when the page is busy starting the
+    // nav highlight) and a slow frame can only advance it by 1/30 s, so a hitch never makes the page skip ahead.
+    let elapsed = 0
+    let lastTick = -1
+
     // Runs on the GSAP ticker: the same clock that drives Lenis and ScrollTrigger, so scroll, triggers and blur stay in step
     const step = () => {
-      const elapsed = gsap.ticker.time - startTime
+      const now = gsap.ticker.time
+      if (lastTick < 0) lastTick = now
+      elapsed += Math.min(now - lastTick, 1 / 30)
+      lastTick = now
       const progress = clamp(elapsed / duration, 0, 1)
 
       if (mode === 'glass' || mode === 'gaussian') {
         // Veil in (0 → 40%), hold while the page cuts to the destination (40 → 58%), veil out (58 → 100%)
         if (!switched && progress >= 0.49) {
           switched = true
+          const pending = ScrollTrigger.getAll() // before the jump: the jump fires (and removes) the `once` triggers
+          window.dispatchEvent(new CustomEvent('backdrop-sync', { detail: { id } }))
           scrollTo(targetY)
-          finishPassedTriggers()
+          finishPassedTriggers(pending)
         }
         const level =
           progress < 0.4 ? easeInOutSine(progress / 0.4)
@@ -1389,13 +1428,18 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         // The blur fades in softly (~0.5s) and fades out when the scroll lands.
         const fadeIn = clamp(elapsed / fade, 0, 1)
         const fadeOut = clamp((duration - elapsed) / fade, 0, 1)
-        applyVeil(easeInOutSine(Math.min(fadeIn, fadeOut)), maxBlur, mode)
+        const level = easeInOutSine(Math.min(fadeIn, fadeOut))
+        applyVeil(level, maxBlur, mode)
+        // While the veil is strong the cards' own backdrop blur is off (the veil hides the change)
+        if (!lite && level > 0.5) setLite(true)
+        else if (lite && progress > 0.5 && level < 0.5) setLite(false)
       }
 
       if (progress >= 1) {
         gsap.ticker.remove(step)
         glideRef.current = null
         applyVeil(0, 0)
+        setLite(false)
         // Land exactly: the layout may have shifted a little while gliding (images, fonts, triggers)
         scrollTo(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
         document.documentElement.removeAttribute('data-nav-gliding')

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { getHoveredProject, subscribeHoveredProject } from '../lib/backdropStore'
 import { throttle } from '../lib/perf'
 
@@ -59,11 +60,13 @@ function sceneFor(section: string, _hovered?: number | null): Scene | null {
   }
 }
 
+const SECTION_IDS = ['about', 'work', 'experience', 'contact']
+
 /** The section that is (nearly) fully on screen, or '' while you are in between sections. */
 function useSection(): string {
   const [section, setSection] = useState('')
   useEffect(() => {
-    const ids = ['about', 'work', 'experience', 'contact']
+    const ids = SECTION_IDS
     let frame = 0
     let settle = 0
     let candidate = ''
@@ -112,12 +115,24 @@ function useSection(): string {
     }
     const onScroll = throttle(schedule, 100)
 
+    // The navigation is about to cut straight to a section (a morph or a blur cut): switch the corner image NOW,
+    // synchronously, so it is already part of the destination view instead of popping in a moment after landing.
+    const onSync = (e: Event) => {
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id ?? ''
+      const next = ids.includes(id) ? id : ''
+      window.clearTimeout(settle)
+      candidate = next
+      flushSync(() => setSection(next))
+    }
+
     measure()
     window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('resize', schedule)
+    window.addEventListener('backdrop-sync', onSync)
     return () => {
       window.removeEventListener('scroll', onScroll)
       window.removeEventListener('resize', schedule)
+      window.removeEventListener('backdrop-sync', onSync)
       cancelAnimationFrame(frame)
       window.clearTimeout(settle)
     }
@@ -250,6 +265,20 @@ export default function SectionBackdrop({ suspended = false }: { suspended?: boo
   const idRef = useRef(0)
   const currentKey = useRef<string | null>(null)
   const timer = useRef<number | undefined>(undefined)
+
+  // Fetch and decode the corner photos once, up front (wide screens only: the corner image is hidden on phones),
+  // so a section change never has to download or decode a picture at the moment the page lands.
+  useEffect(() => {
+    if (window.matchMedia('(max-width: 767px)').matches) return
+    SECTION_IDS.forEach((id) => {
+      const url = sceneFor(id)?.images?.[0]
+      if (!url) return
+      const img = new Image()
+      img.decoding = 'async'
+      img.src = url
+      img.decode?.().catch(() => {})
+    })
+  }, [])
 
   useEffect(() => {
     const key = scene?.key ?? null
