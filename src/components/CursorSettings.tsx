@@ -16,6 +16,8 @@ interface CursorSettingsProps {
   enabled: boolean
   /** Turns the custom cursor on / off */
   onToggle?: () => void
+  /** The launcher that holds this button is folded away: the panel closes with it */
+  collapsed?: boolean
 }
 
 const PANEL_W = 320 // px
@@ -194,7 +196,7 @@ html.lite-mode .cs-panel, html.lite-mode .cs-switch, html.lite-mode .cs-knob, ht
  *
  * The panel is drawn into <body> (like the cursor itself), so no parent with overflow, filter or transform can clip or blur it.
  */
-export default function CursorSettings({ enabled, onToggle }: CursorSettingsProps) {
+export default function CursorSettings({ enabled, onToggle, collapsed = false }: CursorSettingsProps) {
   const mode = useCursorMode()
   const lite = useLiteMode()
   const uid = useId()
@@ -216,6 +218,11 @@ export default function CursorSettings({ enabled, onToggle }: CursorSettingsProp
     setOpen(false)
     if (returnFocus) triggerRef.current?.focus()
   }, [])
+
+  // The launcher that holds this button folded away: the panel goes with it
+  useEffect(() => {
+    if (collapsed) setOpen(false)
+  }, [collapsed])
 
   const openPanel = () => {
     const t = triggerRef.current
