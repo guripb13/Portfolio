@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { useReducedMotion } from '../lib/useMedia'
+import { useShouldReduceMotion } from '../lib/motion'
 import { useTheme } from '../lib/theme'
 
 /**
@@ -31,7 +31,7 @@ const MIN_FIT_SIZE = 13 // never shrink the fitted headline below this (px)
 export default function ScatterHeading({ text, className = '', mobileMaxLines, scale = 1, justify = false ,bold = false}: Props) {
   const wrap = useRef<HTMLSpanElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
-  const reduced = useReducedMotion()
+  const reduced = useShouldReduceMotion()
   const theme = useTheme()
 
   useEffect(() => {
