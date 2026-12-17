@@ -81,7 +81,16 @@ const C = 2 * Math.PI * R
 
 /* glass lens: a light blur, so a planet's inner half reads as seen through glass without vanishing */
 const LENS_BLUR = 4                // px
-const GLOW_OPACITY = 0.16          // coloured light turning slowly behind the lens
+const GLOW_OPACITY = 0.32          // coloured light turning slowly behind the lens
+
+/* ring + background colour for a whole percent: soft blue at 0%, fully vibrant pink at 100%, one even step per percent */
+const paint = (el: HTMLElement | null, pct: number) => {
+  if (!el) return
+  const k = pct / 100
+  el.style.setProperty('--ld-h', (210 + 120 * k).toFixed(1))
+  el.style.setProperty('--ld-s', `${(45 + 50 * k).toFixed(1)}%`)
+  el.style.setProperty('--ld-a', (0.1 + 0.3 * k).toFixed(3))
+}
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
@@ -543,6 +552,7 @@ export default function Loader({ onReady, onExited }: Props) {
         lastPct = pct
         if (numRef.current) numRef.current.textContent = String(pct)
         ringBoxRef.current?.setAttribute('aria-valuenow', String(pct))
+        paint(curtainRef.current, pct)
       }
 
       if (shown >= 1) say('Welcome')
@@ -576,7 +586,7 @@ export default function Loader({ onReady, onExited }: Props) {
       aria-label="Loading portfolio"
       className="fixed inset-0 z-[200] grid place-items-center bg-void px-6 py-10 overflow-hidden pointer-events-auto will-change-[opacity] [min-height:100dvh]"
       style={{
-        backgroundImage: 'radial-gradient(circle 50vmax at 50% 50%, rgb(107 122 241 / .10), transparent 75%)',
+        backgroundImage: 'radial-gradient(circle 75vmax at 50% 50%, hsl(var(--ld-h, 210) var(--ld-s, 45%) 60% / var(--ld-a, .1)), hsl(calc(var(--ld-h, 210) + 35) var(--ld-s, 45%) 60% / calc(var(--ld-a, .1) * .45)) 55%, transparent 90%)',
         height: '100dvh',
         contain: 'layout paint',
         touchAction: 'none',
@@ -603,7 +613,7 @@ export default function Loader({ onReady, onExited }: Props) {
               opacity: 0,
               animationDuration: '7s',
               filter: `blur(${IS_LITE ? 12 : 18}px)`,
-              background: 'conic-gradient(#8b9af5, #a9a1e6 24%, transparent 46%, #9db4ee 60%, transparent 74%, #8b9af5)',
+              background: 'conic-gradient(hsl(var(--ld-h, 210) var(--ld-s, 45%) 65%), hsl(calc(var(--ld-h, 210) + 40) var(--ld-s, 45%) 68%) 24%, transparent 46%, hsl(calc(var(--ld-h, 210) - 35) var(--ld-s, 45%) 65%) 60%, transparent 74%, hsl(var(--ld-h, 210) var(--ld-s, 45%) 65%))',
             }}
           />
 
@@ -655,7 +665,7 @@ export default function Loader({ onReady, onExited }: Props) {
               backdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               WebkitBackdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               boxShadow:
-                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px rgba(107,122,241,.16), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 18px 34px -18px rgba(8,20,56,.28)',
+                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px hsl(var(--ld-h, 210) var(--ld-s, 45%) 60% / var(--ld-a, .1)), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 18px 34px -18px rgba(8,20,56,.28)',
             }}
           >
             {/* bevelled rim: bright top-left and bottom-right, faint between */}
@@ -673,8 +683,8 @@ export default function Loader({ onReady, onExited }: Props) {
           <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 2 }}>
             <defs>
               <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#8b9bf5" />
-                <stop offset="100%" stopColor="#6b7af1" />
+                <stop offset="0%" style={{ stopColor: 'hsl(calc(var(--ld-h, 210) - 25) var(--ld-s, 45%) 64%)' }} />
+                <stop offset="100%" style={{ stopColor: 'hsl(calc(var(--ld-h, 210) + 20) var(--ld-s, 45%) 58%)' }} />
               </linearGradient>
             </defs>
 
@@ -696,7 +706,7 @@ export default function Loader({ onReady, onExited }: Props) {
               strokeDasharray={C}
               strokeDashoffset={C}
               transform={`rotate(-90 ${CX} ${CX})`}
-              style={{ opacity: 0, filter: 'drop-shadow(0 0 3px rgb(107 122 241 / .25))' }}
+              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px hsl(var(--ld-h, 210) var(--ld-s, 45%) 60% / calc(var(--ld-a, .1) * 1.6)))' }}
             />
 
             {/* Percentage in the middle of the ring */}
