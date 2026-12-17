@@ -21,15 +21,23 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
  *  - 'blur'  : the original strong blur, used when moving to a neighbouring section (About ↔ Work ↔ Experience ↔ Contact)
  *  - 'glass' : fallback for a skipped section on browsers without View Transitions: a touch of blur and a fade through
  *              the page's own background colour (never white on the dark theme)
+ *  - 'gaussian': a far jump to or from the home screen (Hero): a smooth Gaussian blur fades in, the page cuts to the
+ *              destination while it is covered, and the blur fades away. Never a morph.
  *
  * When a section is skipped and the browser supports View Transitions, the page does NOT use the veil at all: the browser
  * snapshots the current view, cuts to the destination and cross-dissolves the two real views (see MORPH_* below).
+ * The one exception is the home screen (Hero): a far jump to or from it never morphs and uses the 'gaussian' veil.
  */
-type VeilMode = 'blur' | 'glass'
+type VeilMode = 'blur' | 'glass' | 'gaussian'
 
 // Fallback morph (jump that skips a section, no View Transitions): total time in seconds and the blur at its peak, in px
 const GLASS_MORPH_DURATION = 0.55
 const GLASS_MORPH_BLUR = 2.5
+
+// Far jump to or from the home screen (Hero): peak Gaussian blur in px and total time in seconds. Never a morph.
+const GAUSSIAN_DURATION = 0.9
+const GAUSSIAN_BLUR_DESKTOP = 14
+const GAUSSIAN_BLUR_MOBILE = 8
 
 // Real morph (View Transitions): the source view dissolves into the destination view.
 const MORPH_MS = 600
@@ -1270,11 +1278,13 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     // Neighbouring section (About ↔ Work ↔ Experience ↔ Contact): the original full-screen blur.
     // One or more sections in between: a soft, subtle frosted-glass veil instead. Unknown section: keep the original blur.
     const skipsSection = fromIdx !== -1 && toIdx !== -1 && Math.abs(toIdx - fromIdx) > 1
-    const mode: VeilMode = skipsSection ? 'glass' : 'blur'
+    // The home screen (Hero) never morphs: a far jump to or from it (index 0 is 'top') gets the Gaussian blur instead
+    const farHome = skipsSection && (fromIdx === 0 || toIdx === 0)
+    const mode: VeilMode = farHome ? 'gaussian' : skipsSection ? 'glass' : 'blur'
 
     // Skipped section + View Transitions: a true morph. The browser keeps a picture of the source view, the page cuts to
     // the destination underneath, and the two real views dissolve into each other. No scrolling, no veil, no tint.
-    if (skipsSection && canViewTransition()) {
+    if (skipsSection && !farHome && canViewTransition()) {
       const root = document.documentElement
       const token = ++morphToken.current
       applyVeil(0, 0)
@@ -1335,10 +1345,17 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     // Neighbouring hops: far jumps get a longer scroll and a stronger blur, short hops get less.
     // Skipped section ('glass'): NO scrolling at all. The glass fades in, the page switches to the destination while it is
     // covered, and the glass fades away: a morph instead of a translation. Fixed, short duration.
-    const duration = mode === 'glass' ? GLASS_MORPH_DURATION : clamp(0.85 + screenHops * 0.22, MIN_DURATION, MAX_DURATION)
-    const maxBlur = mode === 'glass' ? GLASS_MORPH_BLUR : clamp(1.5 + screenHops * 0.8, 2, 4.5)
+    // Far jump to or from home ('gaussian'): the same cut under the veil, but with a smooth, strong Gaussian blur.
+    const duration =
+      mode === 'gaussian' ? GAUSSIAN_DURATION
+      : mode === 'glass' ? GLASS_MORPH_DURATION
+      : clamp(0.85 + screenHops * 0.22, MIN_DURATION, MAX_DURATION)
+    const maxBlur =
+      mode === 'gaussian' ? (window.innerWidth < 768 ? GAUSSIAN_BLUR_MOBILE : GAUSSIAN_BLUR_DESKTOP)
+      : mode === 'glass' ? GLASS_MORPH_BLUR
+      : clamp(1.5 + screenHops * 0.8, 2, 4.5)
     const fade = 0.5 // soft, slow fade in and out of the (now light) blur
-    let switched = false // glass mode: has the page already cut to the destination?
+    let switched = false // glass / gaussian mode: has the page already cut to the destination?
 
     lockSpy((duration + 0.25) * 1000)
 
@@ -1354,8 +1371,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const elapsed = gsap.ticker.time - startTime
       const progress = clamp(elapsed / duration, 0, 1)
 
-      if (mode === 'glass') {
-        // Morph: veil in (0 → 40%), hold while the page cuts to the destination (40 → 58%), veil out (58 → 100%)
+      if (mode === 'glass' || mode === 'gaussian') {
+        // Veil in (0 → 40%), hold while the page cuts to the destination (40 → 58%), veil out (58 → 100%)
         if (!switched && progress >= 0.49) {
           switched = true
           scrollTo(targetY)
