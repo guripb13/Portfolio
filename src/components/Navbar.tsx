@@ -38,9 +38,9 @@ const GLASS_MORPH_DURATION = 0.55
 const GLASS_MORPH_BLUR = 2.5
 
 // Far jump to or from the home screen (Hero): peak Gaussian blur in px and total time in seconds. Never a morph.
-const GAUSSIAN_DURATION = 0.9
-const GAUSSIAN_BLUR_DESKTOP = 14
-const GAUSSIAN_BLUR_MOBILE = 8
+const GAUSSIAN_DURATION = 0.55
+const GAUSSIAN_BLUR_DESKTOP = 12
+const GAUSSIAN_BLUR_MOBILE = 7
 
 // Real morph (View Transitions): the source view dissolves into the destination view.
 const MORPH_MS = 700
@@ -129,8 +129,8 @@ const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2
 const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2
 
 // Minimum and maximum scroll time in seconds.
-const MIN_DURATION = 0.7
-const MAX_DURATION = 1.25
+const MIN_DURATION = 0.45
+const MAX_DURATION = 0.8
 
 const NAV_REACH = 90
 const BORDER = 1.5
@@ -1340,12 +1340,12 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const duration =
       mode === 'gaussian' ? GAUSSIAN_DURATION
       : mode === 'glass' ? GLASS_MORPH_DURATION
-      : clamp(0.9 + screenHops * 0.22, MIN_DURATION, MAX_DURATION)
+      : clamp(0.5 + screenHops * 0.14, MIN_DURATION, MAX_DURATION)
     const maxBlur =
       mode === 'gaussian' ? (window.innerWidth < 768 ? GAUSSIAN_BLUR_MOBILE : GAUSSIAN_BLUR_DESKTOP)
       : mode === 'glass' ? GLASS_MORPH_BLUR
       : clamp(1.5 + screenHops * 0.8, 2, 4.5)
-    const fade = 0.5 // soft, slow fade in and out of the (now light) blur
+    const fade = Math.min(0.5, duration * 0.4) // fade in and out of the blur: a share of the glide, so short glides stay quick
     let switched = false // glass / gaussian mode: has the page already cut to the destination?
     let lite = false // blur mode: are the cards' own backdrop blurs switched off right now?
     const setLite = (on: boolean) => {
@@ -1354,7 +1354,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       document.documentElement.classList.toggle('nav-glide-lite', on)
     }
 
-    lockSpy((duration + 0.6) * 1000)
+    lockSpy((duration + 0.3) * 1000)
 
     const startY = currentY
     const scrollTo = (y: number) => {
