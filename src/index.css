@@ -124,13 +124,38 @@ body {
 }
 h1, h2, h3 { font-family: var(--font-display); line-height: 1.02; letter-spacing: -0.03em; font-weight: 700; }
 
-/* ───────── No accidental selection / saving / link previews ─────────
-   Normal text (paragraphs, headings, About) stays selectable.
-   Buttons, links, nav, images and the "Click to enlarge" caption do not. */
-a, button, [role="button"], .btn, nav, summary, label, kbd,
-img, svg, canvas, video {
+/* ───────── Disable selection across the page ───────── */
+*, *::before, *::after {
   -webkit-user-select: none;
   user-select: none;
+}
+
+.email-copy-popover {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, .3rem);
+  transition: opacity .18s ease, transform .18s ease, visibility .18s ease;
+}
+.email-copy-wrap:hover .email-copy-popover,
+.email-copy-wrap:focus-within .email-copy-popover {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+@media (hover: none) {
+  .email-copy-popover {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate(-50%, 0);
+  }
+}
+
+/* ───────── No accidental saving / link previews ───────── */
+a, button, [role="button"], .btn, nav, summary, label, kbd,
+img, svg, canvas, video {
   -webkit-touch-callout: none;          /* iOS: no link preview / save-image sheet on long-press */
   -webkit-tap-highlight-color: transparent;
 }
@@ -142,10 +167,6 @@ a, a *, button, button *, img, svg, canvas, video {
    "Save image / Copy image / Open image in new tab" menu never targets the picture */
 img {
   pointer-events: none;
-}
-a *, button *, [role="button"] * {
-  -webkit-user-select: none;
-  user-select: none;
 }
 ::selection { background: rgb(var(--accent) / 0.45); color: #fff; }
 
