@@ -116,7 +116,7 @@ const NAV_FIX_CSS = `
 .gemini-aura-ambient { filter: blur(16px); }
 `
 
-/** Floating glass pill navigation. Clicking a link blurs the whole screen while it glides to the section. */
+/** Floating glass pill navigation. Home transitions use a blur veil; section links morph the active indicator. */
 export default function Navbar({ isHidden = false }: NavbarProps) {
   const lenis = useLenis()
   const entrance = useRef<HTMLDivElement>(null)
@@ -155,6 +155,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   const [active, setActive] = useState('')
   const activeRef = useRef('')
   activeRef.current = active
+  const previousActiveRef = useRef('')
   const animState = useRef({
     focusX: 50,
     radius: 240,
@@ -834,6 +835,47 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     }
   }, [active, getSectionTargetPct, transitionToIdle, animateGradientTransition])
 
+  useEffect(() => {
+    const previous = previousActiveRef.current
+    previousActiveRef.current = active
+    if (!previous || !active || previous === active || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    const previousLink = linkRefs.current[previous]
+    const activeLink = linkRefs.current[active]
+    if (previousLink) {
+      gsap.killTweensOf(previousLink)
+      gsap.to(previousLink, {
+        filter: 'blur(1.5px)',
+        opacity: 0.72,
+        duration: 0.14,
+        ease: 'power1.in',
+        onComplete: () => {
+          gsap.to(previousLink, {
+            filter: 'blur(0px)',
+            opacity: 1,
+            duration: 0.2,
+            ease: 'power2.out',
+            clearProps: 'filter,opacity',
+          })
+        },
+      })
+    }
+    if (activeLink) {
+      gsap.killTweensOf(activeLink)
+      gsap.fromTo(
+        activeLink,
+        { filter: 'blur(1.5px)', opacity: 0.72 },
+        {
+          filter: 'blur(0px)',
+          opacity: 1,
+          duration: 0.36,
+          ease: 'power2.out',
+          clearProps: 'filter,opacity',
+        },
+      )
+    }
+  }, [active])
+
   useLayoutEffect(() => {
     updatePillPosition(true)
   }, [active, updatePillPosition])
@@ -975,6 +1017,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const el = document.getElementById(id)
     if (!el) return
 
+    const isHomeTransition = id === 'top' || !activeRef.current || activeRef.current === 'top'
     const shown = id === 'top' ? '' : id
     pinnedRef.current = shown // the clicked section stays highlighted until the person scrolls
     setActive(shown)
@@ -984,6 +1027,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       gsap.ticker.remove(glideRef.current)
       glideRef.current = null
     }
+    applyVeil(0, 0)
 
     // Reduced motion: immediate jump with no blur
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -1009,7 +1053,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
     // Far jumps get a longer scroll and a stronger blur. Short hops get less.
     const duration = clamp(0.7 + screenHops * 0.20, MIN_DURATION, MAX_DURATION)
-    const maxBlur = clamp(6 + screenHops * 3.5, 6, 18)
+    const maxBlur = isHomeTransition ? clamp(6 + screenHops * 3.5, 6, 18) : 0
 
     lockSpy((duration + 0.25) * 1000)
 
@@ -1026,10 +1070,12 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const progress = clamp(elapsed / duration, 0, 1)
       scrollTo(startY + (targetY - startY) * easeInOutCubic(progress))
 
-      // The blur fades in quickly (~0.35s) and fades out when the scroll lands.
-      const fadeIn = clamp(elapsed / 0.35, 0, 1)
-      const fadeOut = clamp((duration - elapsed) / 0.35, 0, 1)
-      applyVeil(easeInOutCubic(Math.min(fadeIn, fadeOut)), maxBlur)
+      if (isHomeTransition) {
+        // The blur fades in quickly (~0.35s) and fades out when the scroll lands.
+        const fadeIn = clamp(elapsed / 0.35, 0, 1)
+        const fadeOut = clamp((duration - elapsed) / 0.35, 0, 1)
+        applyVeil(easeInOutCubic(Math.min(fadeIn, fadeOut)), maxBlur)
+      }
 
       if (progress >= 1) {
         gsap.ticker.remove(step)
@@ -1505,7 +1551,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
                             onClick={(e) => go(e, l.id)}
                             onMouseEnter={() => handleButtonEnter(l.id)}
                             aria-current={active === l.id ? 'true' : undefined}
-                            className={`relative z-10 block rounded-full px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-medium transition-colors duration-200 ${
+                            className={`relative z-10 block rounded-full px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-medium transition-colors duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                               active === l.id
                                 ? 'text-white'
                                 : 'text-mist hover:text-white'
