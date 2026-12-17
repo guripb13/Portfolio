@@ -21,7 +21,7 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
 
 /**
  * Transition style of the full-screen veil while the page glides to a section:
- *  - 'blur'  : the original strong blur, used when moving to a neighbouring section (About ↔ Work ↔ Experience ↔ Contact)
+ *  - 'blur'  : variable-radius blur during a continuous scroll glide.
  *  - 'glass' : fallback for a skipped section on browsers without View Transitions: a touch of blur and a fade through
  *              the page's own background colour (never white on the dark theme)
  *  - 'gaussian': a far jump to or from the home screen (Hero): a smooth Gaussian blur fades in, the page cuts to the
@@ -29,7 +29,7 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
  *
  * When a section is skipped and the browser supports View Transitions, the page does NOT use the veil at all: the browser
  * snapshots the current view, cuts to the destination and cross-dissolves the two real views (see MORPH_* below).
- * The one exception is the home screen (Hero): a far jump to or from it never morphs and uses the 'gaussian' veil.
+ * Home uses the 'gaussian' veil, while Work keeps its own scroll-triggered entrance instead of a cut or morph.
  */
 type VeilMode = 'blur' | 'glass' | 'gaussian'
 
@@ -344,8 +344,8 @@ html.nav-morph::view-transition-new(site-top) { animation: none; mix-blend-mode:
 `
 
 /**
- * Floating glass pill navigation. The Home section uses a Gaussian blur transition; all other section
- * changes use a content morph when View Transitions are available.
+ * Floating glass pill navigation. The Home section uses a Gaussian blur transition; the Work section keeps its
+ * scroll-triggered entrance; all other section changes use a content morph when View Transitions are available.
  */
 export default function Navbar({ isHidden = false }: NavbarProps) {
   const lenis = useLenis()
@@ -1315,13 +1315,14 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const vh = window.innerHeight || 800
     const screenHops = distance / vh
 
-    // Keep the Home exception regardless of whether the target is adjacent or several sections away.
-    const farHome = fromIdx === 0 || toIdx === 0
-    const mode: VeilMode = farHome ? 'gaussian' : 'glass'
+    // Work uses its own scroll-triggered entrance, never the Home veil or a view-transition morph.
+    const workDestination = id === 'work'
+    const farHome = !workDestination && (fromIdx === 0 || toIdx === 0)
+    const mode: VeilMode = workDestination ? 'blur' : farHome ? 'gaussian' : 'glass'
 
-    // Every non-home section change uses a true morph when supported: the page cuts to the destination and the
+    // Other non-home section changes use a true morph when supported: the page cuts to the destination and the
     // browser dissolves both views, with paired cards and headings morphing into their counterparts.
-    if (!farHome && canViewTransition()) {
+    if (!workDestination && !farHome && canViewTransition()) {
       const root = document.documentElement
       const token = ++morphToken.current
       applyVeil(0, 0)
@@ -1449,10 +1450,12 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         const fadeIn = clamp(elapsed / fade, 0, 1)
         const fadeOut = clamp((duration - elapsed) / fade, 0, 1)
         const level = easeInOutSine(Math.min(fadeIn, fadeOut))
-        applyVeil(level, maxBlur, mode)
-        // While the veil is strong the cards' own backdrop blur is off (the veil hides the change)
-        if (!lite && level > 0.5) setLite(true)
-        else if (lite && progress > 0.5 && level < 0.5) setLite(false)
+        if (!workDestination) {
+          applyVeil(level, maxBlur, mode)
+          // While the veil is strong the cards' own backdrop blur is off (the veil hides the change)
+          if (!lite && level > 0.5) setLite(true)
+          else if (lite && progress > 0.5 && level < 0.5) setLite(false)
+        }
       }
 
       if (progress >= 1) {
