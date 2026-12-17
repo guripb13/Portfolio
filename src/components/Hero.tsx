@@ -107,15 +107,15 @@ export default function Hero({
       // The copy fades and moves as the story moves on to About.
       gsap.to('.hero-copy', {
         opacity: 0,
-        y: -90,
+        y: -40,
         ease: 'none',
-        scrollTrigger: { trigger: root.current, start: 'top top', end: '45% top', scrub: 0.25 },
+        scrollTrigger: { trigger: root.current, start: 'top top', end: '45% top', scrub: true },
       })
       gsap.to('.cursor-toggle-scroll', {
         opacity: 0,
-        y: -90,
+        y: -40,
         ease: 'none',
-        scrollTrigger: { trigger: root.current, start: 'top top', end: '45% top', scrub: 0.25 },
+        scrollTrigger: { trigger: root.current, start: 'top top', end: '45% top', scrub: true },
       })
     })
     return () => mm.revert()
