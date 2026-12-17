@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { gsap } from '../lib/gsap'
 import { throttle } from '../lib/perf'
 import { useLiteMode } from '../lib/liteMode'
+import { getCursorMode, subscribeCursorMode } from '../lib/cursorSettings'
 
 /* ───────── Tuning knobs ───────── */
 const OUTLINE = 'a, button, [role="button"], [data-magnetic]' // the ring becomes the BORDER of these
@@ -23,6 +24,7 @@ const TAP_DOWN = 0.1            // how much of that is the fast press-in
 const TAP_DEPTH = 0.12          // how far the ring shrinks on a hint click (0.12 = 12% smaller)
 const CURSOR_MIN_WIDTH = 768    // narrower windows (phone size) never show the custom cursor
 const RECHECK_EVERY = 0.1       // seconds between "is the thing I am wrapping still under the pointer?" checks
+const EFFICIENCY_FOLLOW = 26    // "Efficiency" outer circle mode: how fast the plain (physics-free) ring catches up with the pointer (1 / s)
 
 /* ───────── Liquid (mercury) knobs ─────────
  * The ring is a droplet of liquid metal and the dot is a solid ball floating inside it.
@@ -132,7 +134,7 @@ interface Drive {
   sw: number; sz: number          // shape spring: speed and damping ratio
   lq: number                      // 0 = rigid outline (buttons) ... 1 = full liquid
   contact: boolean                // the dot may push the skin
-  snap: number                    // > 0: reduced motion, plain exponential follow at this rate, no liquid
+  snap: number                    // > 0: reduced motion / efficiency mode, plain exponential follow at this rate, no liquid
 }
 
 const createLiquid = () => {
@@ -238,7 +240,7 @@ const createLiquid = () => {
     const rhoT = Math.min(1, Math.max(0, I.tr / Math.max(0.5, Math.min(I.tw, I.th) / 2)))
 
     if (I.snap > 0) {
-      // reduced motion: follow quickly, no wobble, no bulge
+      // reduced motion / efficiency mode: follow quickly, no wobble, no bulge
       const k = 1 - Math.exp(-dt * I.snap)
       out.x += (I.tx - out.x) * k; out.y += (I.ty - out.y) * k
       w += (I.tw - w) * k; h += (I.th - h) * k; rho += (rhoT - rho) * k
@@ -516,6 +518,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     let scrollRaf = 0
     let lastTarget: Element | null = null
     let moved = false
+    let modeDirty = false // the outer circle mode was changed in the settings panel: look again at what is under the pointer
     let dotDirty = false
     let pressed = false
     let press = 1 // smoothed press factor (1 -> PRESS_SCALE)
@@ -698,7 +701,8 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
         setGrow(false)
         return
       }
-      const collapse = !!t?.closest(COLLAPSE) && !t?.closest(PRESERVE_CURSOR)
+      // Outer circle "Max" mode: the circle is never collapsed, whatever is under the pointer
+      const collapse = getCursorMode() !== 'max' && !!t?.closest(COLLAPSE) && !t?.closest(PRESERVE_CURSOR)
       if (collapse !== membraneCollapsed) {
         eng.anchor(ptr.x, ptr.y)
         r.style.transform = `translate3d(${ptr.x}px, ${ptr.y}px, 0)`
@@ -786,6 +790,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       window.clearTimeout(timer); release()
       if (magnet) { releaseMagnet(magnet); magnet = null }
     }
+    const onModeChange = () => { modeDirty = true }
 
     /* ── the ring: one loop, once per frame ── */
     const tick = (time: number, dtMs: number) => {
@@ -800,6 +805,12 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
         d.style.transform = position
         if (lens.current) lens.current.style.transform = position
         if (membraneCollapsed) r.style.transform = position
+      }
+
+      // A different outer circle mode was picked: the circle must expand or contract right away, not on the next mouse move
+      if (modeDirty) {
+        modeDirty = false
+        evaluate(lastTarget)
       }
 
       if (moved) {
@@ -898,7 +909,8 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       I.px = ptr.x; I.py = ptr.y
       I.tx = tx; I.ty = ty; I.tw = tw; I.th = th; I.tr = tr
       I.f = tap * press
-      I.snap = reduced ? 96 : 0
+      // Reduced motion always follows instantly. "Efficiency" mode uses the same physics-free follow, at a calmer rate.
+      I.snap = reduced ? 96 : getCursorMode() === 'efficiency' ? EFFICIENCY_FOLLOW : 0
       if (glidingNow) {
         // calm, rigid, quick
         I.kb = 630; I.kw = 0; I.cb = 50; I.dead = false; I.sw = 25; I.sz = 1; I.lq = 0; I.contact = false
@@ -928,6 +940,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     }
     gsap.ticker.add(tick)
 
+    const offMode = subscribeCursorMode(onModeChange)
     window.addEventListener('nav-glide-start', onGlideStart)
     window.addEventListener('nav-glide-end', onGlideEnd)
     window.addEventListener('pointermove', onMove, { passive: true })
@@ -942,6 +955,7 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     root.addEventListener('pointerleave', onLeaveDoc)
     return () => {
       gsap.ticker.remove(tick)
+      offMode()
       window.clearTimeout(timer)
       cancelAnimationFrame(scrollRaf)
       window.removeEventListener('nav-glide-start', onGlideStart)
