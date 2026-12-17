@@ -52,10 +52,10 @@ const IS_LITE =
 
 /* gradient per blob: [head, body, tail] */
 const GRADS: Array<[string, string, string]> = [
-  ['#c9d2fa', '#9aa8f0', '#7f8bd8'], // periwinkle
-  ['#c4d7f3', '#96b0e3', '#7b94c9'], // powder blue
-  ['#d8d3f2', '#b3aae3', '#948ac8'], // lavender
-  ['#d5ddeb', '#abb9d3', '#8796b8'], // slate
+  ['#baf7ef', '#7edbcf', '#55bdaF'], // soft aqua
+  ['#c4efff', '#83cef2', '#68aee5'], // clear sky
+  ['#ddd7ff', '#b7adee', '#9488d5'], // peaceful lavender
+  ['#d7f4d9', '#a8dcb2', '#7fc3a2'], // calm mint
 ]
 
 /* ───────── One-piece ball: round front + body + pointed tail = ONE path, ONE gradient ─────────
@@ -83,13 +83,15 @@ const C = 2 * Math.PI * R
 const LENS_BLUR = 4                // px
 const GLOW_OPACITY = 0.32          // coloured light turning slowly behind the lens
 
-/* ring + circle colour (never the page background): muted blue-violet at 0%, vibrant periwinkle and lavender at 100% */
+/* ring + circle colour: calm aqua at the start, brightening through sky to soft lavender.
+   Lightness stays high and saturation rises gently, so progress feels fresh rather than dark or heavy. */
 const paint = (el: HTMLElement | null, pct: number) => {
   if (!el) return
   const k = pct / 100
-  el.style.setProperty('--ld-h', (230 + 8 * k).toFixed(1))
-  el.style.setProperty('--ld-s', `${(45 + 40 * k).toFixed(1)}%`)
-  el.style.setProperty('--ld-a', (0.1 + 0.3 * k).toFixed(3))
+  el.style.setProperty('--ld-h', (188 + 62 * k).toFixed(1))
+  el.style.setProperty('--ld-s', `${(68 + 18 * k).toFixed(1)}%`)
+  el.style.setProperty('--ld-l', `${(68 + 8 * k).toFixed(1)}%`)
+  el.style.setProperty('--ld-a', (0.16 + 0.22 * k).toFixed(3))
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -586,7 +588,8 @@ export default function Loader({ onReady, onExited }: Props) {
       aria-label="Loading portfolio"
       className="fixed inset-0 z-[200] grid place-items-center bg-void px-6 py-10 overflow-hidden pointer-events-auto will-change-[opacity] [min-height:100dvh]"
       style={{
-        backgroundImage: 'radial-gradient(circle 50vmax at 50% 50%, rgb(107 122 241 / .10), transparent 75%)',
+        backgroundImage:
+          'radial-gradient(circle 40vmax at 22% 22%, rgb(94 205 196 / .12), transparent 72%), radial-gradient(circle 48vmax at 78% 68%, rgb(145 130 226 / .11), transparent 74%)',
         height: '100dvh',
         contain: 'layout paint',
         touchAction: 'none',
@@ -613,7 +616,7 @@ export default function Loader({ onReady, onExited }: Props) {
               opacity: 0,
               animationDuration: '7s',
               filter: `blur(${IS_LITE ? 12 : 18}px)`,
-              background: 'conic-gradient(hsl(var(--ld-h, 230) var(--ld-s, 45%) 65%), hsl(calc(var(--ld-h, 230) + 40) var(--ld-s, 45%) 68%) 24%, transparent 46%, hsl(calc(var(--ld-h, 230) - 35) var(--ld-s, 45%) 65%) 60%, transparent 74%, hsl(var(--ld-h, 230) var(--ld-s, 45%) 65%))',
+              background: 'conic-gradient(hsl(var(--ld-h, 188) var(--ld-s, 68%) var(--ld-l, 68%)), hsl(calc(var(--ld-h, 188) + 38) var(--ld-s, 68%) calc(var(--ld-l, 68%) + 4%)) 24%, transparent 46%, hsl(calc(var(--ld-h, 188) - 28) var(--ld-s, 68%) calc(var(--ld-l, 68%) + 2%)) 60%, transparent 74%, hsl(var(--ld-h, 188) var(--ld-s, 68%) var(--ld-l, 68%)))',
             }}
           />
 
@@ -661,11 +664,11 @@ export default function Loader({ onReady, onExited }: Props) {
               zIndex: 1,
               inset: `${(100 - LENS) / 2}%`,
               background:
-                'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%), hsl(var(--ld-h, 230) var(--ld-s, 45%) 60% / var(--ld-a, .1))',
+                'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%), hsl(var(--ld-h, 188) var(--ld-s, 68%) var(--ld-l, 68%) / var(--ld-a, .16))',
               backdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               WebkitBackdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               boxShadow:
-                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px hsl(var(--ld-h, 230) var(--ld-s, 45%) 60% / var(--ld-a, .1)), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 0 56px 8px hsl(var(--ld-h, 230) var(--ld-s, 45%) 60% / calc(var(--ld-a, .1) * .75)), 0 18px 34px -18px rgba(8,20,56,.28)',
+                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px hsl(var(--ld-h, 188) var(--ld-s, 68%) var(--ld-l, 68%) / var(--ld-a, .16)), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 0 56px 8px hsl(var(--ld-h, 188) var(--ld-s, 68%) var(--ld-l, 68%) / calc(var(--ld-a, .16) * .75)), 0 18px 34px -18px rgba(8,20,56,.28)',
             }}
           >
             {/* bevelled rim: bright top-left and bottom-right, faint between */}
@@ -683,8 +686,8 @@ export default function Loader({ onReady, onExited }: Props) {
           <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 2 }}>
             <defs>
               <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" style={{ stopColor: 'hsl(calc(var(--ld-h, 230) - 25) var(--ld-s, 45%) 64%)' }} />
-                <stop offset="100%" style={{ stopColor: 'hsl(calc(var(--ld-h, 230) + 20) var(--ld-s, 45%) 58%)' }} />
+                <stop offset="0%" style={{ stopColor: 'hsl(calc(var(--ld-h, 188) - 22) var(--ld-s, 68%) calc(var(--ld-l, 68%) + 4%))' }} />
+                <stop offset="100%" style={{ stopColor: 'hsl(calc(var(--ld-h, 188) + 30) var(--ld-s, 68%) var(--ld-l, 68%))' }} />
               </linearGradient>
             </defs>
 
@@ -706,7 +709,7 @@ export default function Loader({ onReady, onExited }: Props) {
               strokeDasharray={C}
               strokeDashoffset={C}
               transform={`rotate(-90 ${CX} ${CX})`}
-              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px hsl(var(--ld-h, 230) var(--ld-s, 45%) 60% / calc(var(--ld-a, .1) * 1.6)))' }}
+              style={{ opacity: 0, filter: 'drop-shadow(0 0 5px hsl(var(--ld-h, 188) var(--ld-s, 68%) var(--ld-l, 68%) / calc(var(--ld-a, .16) * 1.6)))' }}
             />
 
             {/* Percentage in the middle of the ring */}
@@ -743,7 +746,7 @@ export default function Loader({ onReady, onExited }: Props) {
 
         {/* Name block. -mt-2 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
         <div className="relative z-10 -mt-2 text-center">
-          <p className="text-[10px] sm:text-[11px] font-bold tracking-[0.32em] uppercase" style={{ fontFamily: FONT, color: '#819af6' }}>Presented by</p>
+          <p className="text-[10px] sm:text-[11px] font-bold tracking-[0.32em] uppercase" style={{ fontFamily: FONT, color: '#72cfd0' }}>Presented by</p>
           <h1
             className="mt-1 text-xl sm:text-2xl"
             style={{ fontFamily: FONT, fontWeight: 900, color: 'var(--color-frost)' }}
