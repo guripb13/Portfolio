@@ -225,6 +225,23 @@ export default function Loader({ onReady, onExited }: Props) {
     let nodes: SVGPathElement[] = []
     let grads: SVGLinearGradientElement[] = []
     let stops: SVGStopElement[][] = []
+    let lastBlobColorMix = -1
+    const blobThemeColor = getComputedStyle(document.documentElement).getPropertyValue('--color-neon').trim() || '#3d8bff'
+    const paintBlobColors = (amount: number) => {
+      if (Math.abs(amount - lastBlobColorMix) < 0.005) return
+      lastBlobColorMix = amount
+      for (let i = 0; i < stops.length; i++) {
+        const base = GRADS[i]
+        const gradient: [string, string, string] = [
+          mixHex(base[0], blobThemeColor, amount),
+          mixHex(base[1], blobThemeColor, amount),
+          mixHex(base[2], blobThemeColor, amount),
+        ]
+        for (let j = 0; j < stops[i].length; j++) {
+          stops[i][j].setAttribute('stop-color', rampColor(gradient, RAMP_T[j]))
+        }
+      }
+    }
     const lit = DOTS.map(() => false)
 
     const NB = BODY_STEPS
@@ -239,6 +256,10 @@ export default function Loader({ onReady, onExited }: Props) {
     /* Draw every ball as ONE closed outline:
        rounded front -> straight/curved body -> tail that narrows to a point. */
     const drawBlobs = () => {
+      const progressMix = 0.5 * smooth(clamp01((shown - 0.9) / 0.1))
+      const exitMix = 0.5 * smooth(clamp01(S.exit / FALL_TOTAL))
+      paintBlobColors(shown >= 0.9 ? progressMix + exitMix : 0)
+
       for (let i = 0; i < state.length; i++) {
         const o = state[i]
         const el = nodes[i]
