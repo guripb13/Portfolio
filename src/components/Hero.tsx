@@ -109,13 +109,13 @@ export default function Hero({
         opacity: 0,
         y: -90,
         ease: 'none',
-        scrollTrigger: { trigger: root.current, start: 'top top', end: '55% top', scrub: true },
+        scrollTrigger: { trigger: root.current, start: 'top top', end: '45% top', scrub: 0.25 },
       })
       gsap.to('.cursor-toggle-scroll', {
         opacity: 0,
         y: -90,
         ease: 'none',
-        scrollTrigger: { trigger: root.current, start: 'top top', end: '55% top', scrub: true },
+        scrollTrigger: { trigger: root.current, start: 'top top', end: '45% top', scrub: 0.25 },
       })
     })
     return () => mm.revert()
