@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useLenis } from 'lenis/react'
 import { gsap, ScrollTrigger, useGSAP } from '../lib/gsap'
 import { throttle } from '../lib/perf'
+import { BubbleSpring } from '../lib/bubbleSpring'
 import ThemeToggle from './ThemeToggle'
 
 import ShareButton from './ShareButton'
@@ -32,56 +33,13 @@ const GLASS_MORPH_DURATION = 0.55
 const GLASS_MORPH_BLUR = 2.5
 
 // Real morph (View Transitions): the source view dissolves into the destination view.
-const MORPH_MS = 600
+const MORPH_MS = 560
 const MORPH_BLUR_DESKTOP = 4
 const MORPH_BLUR_MOBILE = 0
 const canViewTransition = () => typeof (document as Document & { startViewTransition?: unknown }).startViewTransition === 'function'
 
 interface NavbarProps {
   isHidden?: boolean
-}
-
-const MORPH_CARD = '.glass'
-const MORPH_HEAD = 'h2'
-const MORPH_ANY = `${MORPH_CARD}, ${MORPH_HEAD}`
-const MORPH_CARDS_DESKTOP = 4
-const MORPH_CARDS_MOBILE = 2
-const setMorphName = (el: HTMLElement, name: string) => el.style.setProperty('view-transition-name', name)
-const clearMorphName = (el: HTMLElement) => el.style.removeProperty('view-transition-name')
-
-/**
- * The biggest top-level elements of one kind (cards, or headings) that are on screen in a section: the elements that
- * morph. The nth one of the section you leave is paired with the nth one of the section you land on, so each card flies
- * and reshapes into its counterpart while the pages dissolve underneath, instead of two screenshots simply being laid
- * over each other. Cards pair with cards and headings with headings, so nothing is stretched into a very different shape.
- * Few, large elements only: every one is a separate layer, and phones have little room for layers.
- */
-function pickMorphElements(scope: HTMLElement | null, selector: string, max: number, needVisible: boolean): HTMLElement[] {
-  if (!scope) return []
-  const vh = window.innerHeight
-  return Array.from(scope.querySelectorAll<HTMLElement>(selector))
-    .filter((el) => {
-      if (el.parentElement?.closest(MORPH_ANY)) return false // only outermost elements
-      const r = el.getBoundingClientRect()
-      if (r.width < 80 || r.height < 40) return false
-      const shown = Math.min(r.bottom, vh) - Math.max(r.top, 0)
-      if (shown < Math.min(r.height, vh) * 0.6) return false
-      return !needVisible || Number(getComputedStyle(el).opacity) > 0.5
-    })
-    .sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight)
-    .slice(0, max)
-}
-
-/** The section that covers the middle of the screen right now */
-function sectionAtMiddle(): HTMLElement | null {
-  const mid = window.innerHeight / 2
-  for (const id of SECTION_ORDER) {
-    const el = document.getElementById(id)
-    if (!el) continue
-    const r = el.getBoundingClientRect()
-    if (r.top <= mid && r.bottom > mid) return el
-  }
-  return null
 }
 
 /**
@@ -245,46 +203,26 @@ const NAV_FIX_CSS = `
 
 /* Section morph (View Transitions): the old view and the new view are real snapshots of the page. The old one softens,
    shrinks a hair and fades out while the new one comes in from slightly larger, focusing and fading in. Both use the
-   same ease-in curve, so every pixel is exactly (1-t) old + t new: no flash, no dip, no white. */
+   same ease-in curve with plus-lighter, so every pixel is exactly (1-t) old + t new: no flash, no dip, no white. */
 @keyframes nav-morph-out {
   from { opacity: 1; filter: blur(0px); transform: scale(1); }
-  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 0px)); transform: scale(0.99); }
+  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 6px)); transform: scale(0.99); }
 }
 @keyframes nav-morph-in {
-  from { transform: scale(1.012); }
-  to   { transform: scale(1); }
+  from { opacity: 0; filter: blur(var(--nav-morph-blur, 6px)); transform: scale(1.012); }
+  to   { opacity: 1; filter: blur(0px); transform: scale(1); }
 }
-/* The destination stays fully opaque the whole time and only the old view fades away over it: the same exact cross-dissolve,
-   but one moving layer instead of two blended ones (no blend mode), which is what keeps it smooth on phones. */
-html.nav-morph::view-transition-group(root) { animation-duration: var(--nav-morph-ms, 600ms); }
+html.nav-morph::view-transition-group(root) { animation-duration: var(--nav-morph-ms, 1000ms); }
 html.nav-morph::view-transition-old(root),
 html.nav-morph::view-transition-new(root) {
-  animation-duration: var(--nav-morph-ms, 600ms);
+  animation-duration: var(--nav-morph-ms, 1000ms);
   animation-timing-function: cubic-bezier(0.42, 0, 1, 1);
   animation-fill-mode: both;
-  mix-blend-mode: normal;
+  mix-blend-mode: plus-lighter;
   transform-origin: 50% 50%;
 }
-html.nav-morph::view-transition-old(root) { animation-name: nav-morph-out; z-index: 2; }
+html.nav-morph::view-transition-old(root) { animation-name: nav-morph-out; }
 html.nav-morph::view-transition-new(root) { animation-name: nav-morph-in; }
-/* The paired cards and headings: each one travels from its place to its counterpart's place and reshapes, crossfading */
-html.nav-morph::view-transition-group(*) {
-  animation-duration: var(--nav-morph-ms, 600ms);
-  animation-timing-function: cubic-bezier(0.5, 0, 0.35, 1);
-  animation-fill-mode: both;
-}
-html.nav-morph::view-transition-old(*),
-html.nav-morph::view-transition-new(*) { width: 100%; height: 100%; object-fit: fill; mix-blend-mode: normal; }
-/* A paired card is captured on its own, without the page behind it, so its backdrop blur has nothing to blur and would
-   paint as a pale, square-cornered plate. The blur is switched off on the paired cards for the length of the morph. */
-html.nav-morph [style*="view-transition-name: morph-"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-/* Same one-layer dissolve for the pairs (the browser's additive default would brighten see-through glass mid-way) */
-@keyframes nav-morph-fade { from { opacity: 1; } to { opacity: 0; } }
-html.nav-morph::view-transition-old(*) { animation-name: nav-morph-fade; animation-timing-function: cubic-bezier(0.42, 0, 1, 1); z-index: 2; }
-html.nav-morph::view-transition-new(*) { animation-name: none; }
-/* Phones only: the frosted backdrop blur of the cards is re-computed on every frame of the live destination view, which is the
-   most expensive thing in the morph. It is switched off for the length of the morph (about half a second). */
-html.nav-morph-lite section, html.nav-morph-lite section * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 /* The floating navigation stays crisp and live: it is lifted out of the dissolve */
 html.nav-morph [data-vt="nav"] { view-transition-name: site-nav; }
 html.nav-morph [data-vt="bar"] { view-transition-name: site-bar; }
@@ -310,8 +248,9 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   const nav = useRef<HTMLDivElement>(null)
   const ulRef = useRef<HTMLUListElement>(null)
   const pill = useRef<HTMLSpanElement>(null)
+  // Spring physics of the highlight bubble (created on first use, once the pill element exists)
+  const bubbleRef = useRef<BubbleSpring | null>(null)
   const veil = useRef<HTMLDivElement>(null)
-  const morphNames = useRef<HTMLElement[]>([]) // elements currently carrying a view-transition-name
   const morphToken = useRef(0) // identifies the latest glide so a superseded one never cleans up after the new one
   const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({})
   const pillVisible = useRef(false)
@@ -806,7 +745,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     style.opacity = '1'
   }, [])
 
-  // Sliding glass indicator pill update
+  // Sliding glass bubble update: the BubbleSpring springs the highlight to the active link (no blur, no fixed-duration tween)
   const updatePillPosition = useCallback((animate = true) => {
     const currentActive = activeRef.current
     const pillEl = pill.current
@@ -830,35 +769,28 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const targetRect = targetEl.getBoundingClientRect()
     const ulRect = ulEl.getBoundingClientRect()
 
-    const left = targetRect.left - ulRect.left
-    const top = targetRect.top - ulRect.top
-    const width = targetRect.width
-    const height = targetRect.height
+    const rect = {
+      left: targetRect.left - ulRect.left,
+      top: targetRect.top - ulRect.top,
+      width: targetRect.width,
+      height: targetRect.height,
+    }
+
+    if (!bubbleRef.current) bubbleRef.current = new BubbleSpring(pillEl)
+    const bubble = bubbleRef.current
 
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
     if (!animate || prefersReduced) {
       pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: top,
-        width,
-        height,
-        opacity: 1,
-        filter: 'blur(0px)',
-      })
+      bubble.snap(rect)
+      gsap.set(pillEl, { opacity: 1 })
       return
     }
 
     if (!pillVisible.current) {
       pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: top,
-        width,
-        height,
-        filter: 'blur(0px)',
-      })
+      bubble.snap(rect)
       gsap.to(pillEl, {
         opacity: 1,
         duration: 0.25,
@@ -867,39 +799,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    gsap.killTweensOf(pillEl)
-    const tl = gsap.timeline()
-    tl.to(
-      pillEl,
-      {
-        x: left,
-        y: top,
-        width,
-        height,
-        opacity: 1,
-        duration: 0.42,
-        ease: 'power3.out',
-      },
-      0,
-    )
-    tl.to(
-      pillEl,
-      {
-        filter: 'blur(4px)',
-        duration: 0.18,
-        ease: 'power1.inOut',
-      },
-      0,
-    )
-    tl.to(
-      pillEl,
-      {
-        filter: 'blur(0px)',
-        duration: 0.24,
-        ease: 'power2.out',
-      },
-      0.18,
-    )
+    bubble.moveTo(rect)
   }, [])
 
   // Measure exact position of each section button relative to the nav container
@@ -1101,6 +1001,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       if (lockTimer.current !== undefined) {
         window.clearTimeout(lockTimer.current)
       }
+      bubbleRef.current?.destroy()
       document.documentElement.removeAttribute('data-nav-highlight-dragging')
       document.documentElement.style.removeProperty('--cursor-toggle-glide-blur')
       if (glideRef.current) {
@@ -1218,10 +1119,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     setActive(shown)
 
     // A new glide supersedes a running section morph
-    morphNames.current.forEach(clearMorphName)
-    morphNames.current = []
     morphToken.current++
-    document.documentElement.classList.remove('nav-morph', 'nav-morph-lite')
+    document.documentElement.classList.remove('nav-morph')
 
     // Stop any existing transition
     if (glideRef.current) {
@@ -1265,17 +1164,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       root.style.setProperty('--nav-morph-ms', `${MORPH_MS}ms`)
       root.style.setProperty('--nav-morph-blur', `${window.innerWidth < 768 ? MORPH_BLUR_MOBILE : MORPH_BLUR_DESKTOP}px`)
       root.classList.add('nav-morph')
-      if (window.innerWidth < 768) root.classList.add('nav-morph-lite')
       lockSpy(MORPH_MS + 350)
-
-      // Elements that morph: name the biggest cards and headings on screen now ...
-      const cardPairs = window.innerWidth < 768 ? MORPH_CARDS_MOBILE : MORPH_CARDS_DESKTOP
-      const here = sectionAtMiddle()
-      const fromCards = pickMorphElements(here, MORPH_CARD, cardPairs, true)
-      const fromHeads = pickMorphElements(here, MORPH_HEAD, 1, true)
-      fromCards.forEach((n, i) => setMorphName(n, `morph-c${i}`))
-      fromHeads.forEach((n, i) => setMorphName(n, `morph-h${i}`))
-      morphNames.current = [...fromCards, ...fromHeads]
 
       const jump = (y: number) => {
         if (lenis) lenis.scrollTo(y, { immediate: true })
@@ -1287,19 +1176,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         ScrollTrigger.update()
         jump(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
         finishPassedTriggers()
-        // ... and, in the destination, give the same names to its biggest ones (names must be unique within a view)
-        morphNames.current.forEach(clearMorphName)
-        const toCards = pickMorphElements(el, MORPH_CARD, fromCards.length, false)
-        const toHeads = pickMorphElements(el, MORPH_HEAD, fromHeads.length, false)
-        toCards.forEach((n, i) => setMorphName(n, `morph-c${i}`))
-        toHeads.forEach((n, i) => setMorphName(n, `morph-h${i}`))
-        morphNames.current = [...toCards, ...toHeads]
       }
       const finish = () => {
         if (token !== morphToken.current) return
-        morphNames.current.forEach(clearMorphName)
-        morphNames.current = []
-        root.classList.remove('nav-morph', 'nav-morph-lite')
+        root.classList.remove('nav-morph')
         root.removeAttribute('data-nav-gliding')
         window.dispatchEvent(new CustomEvent('nav-glide-end', { detail: { id } }))
         window.setTimeout(unlockSpy, 50)
@@ -1425,9 +1305,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const id = link?.getAttribute('href')?.slice(1)
     if (!link || !id || id !== activeRef.current) return
     const ulRect = ulRef.current?.getBoundingClientRect()
-    const pillRect = pill.current?.getBoundingClientRect()
-    const linkRect = link.getBoundingClientRect()
-    const startRect = pillRect && pillRect.width > 0 ? pillRect : linkRect
+    // Measured from the link, not the bubble: the bubble may still be mid-spring, but the link is where it comes to rest
+    const startRect = link.getBoundingClientRect()
 
     dragRef.current = {
       pointerId: e.pointerId,
@@ -1454,7 +1333,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       drag.dragging = true
       spyLocked.current = true
       document.documentElement.setAttribute('data-nav-highlight-dragging', 'true')
-      if (pill.current) gsap.killTweensOf(pill.current)
+      if (pill.current) {
+        gsap.killTweensOf(pill.current)
+        gsap.set(pill.current, { opacity: 1 })
+      }
       gsap.killTweensOf(animState.current)
       e.currentTarget.setPointerCapture(e.pointerId)
     }
@@ -1462,7 +1344,6 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     e.preventDefault()
     drag.pointerX = e.clientX
     const ulEl = ulRef.current
-    const pillEl = pill.current
     let nearestId = ''
     let nearestLink: HTMLAnchorElement | null = null
     let nearestDistance = Infinity
@@ -1479,39 +1360,17 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     }
     if (nearestId && nearestLink && nearestId !== drag.targetId) {
       drag.targetId = nearestId
+      // No tween: the bubble's two edges spring to the new width, so it grows or shrinks gradually while it is carried
       drag.pillWidth = nearestLink.getBoundingClientRect().width
-      if (pillEl) {
-        gsap.to(pillEl, {
-          width: drag.pillWidth,
-          duration: 0.26,
-          ease: 'power2.inOut',
-          overwrite: 'auto',
-          onUpdate: () => {
-            const currentUl = ulRef.current
-            if (!currentUl || !pill.current) return
-            const rect = currentUl.getBoundingClientRect()
-            const width = Number(gsap.getProperty(pill.current, 'width'))
-            const maxLeft = Math.max(0, rect.width - width)
-            const left = clamp(drag.pointerX - rect.left - drag.centerOffsetX - width / 2, 0, maxLeft)
-            gsap.set(pill.current, { x: left })
-          },
-        })
-      }
     }
 
-    if (ulEl && pillEl) {
+    const bubble = bubbleRef.current
+    if (ulEl && bubble) {
       const ulRect = ulEl.getBoundingClientRect()
-      const width = Number(gsap.getProperty(pillEl, 'width')) || drag.pillWidth
-      const maxLeft = Math.max(0, ulRect.width - width)
-      const left = clamp(e.clientX - ulRect.left - drag.centerOffsetX - width / 2, 0, maxLeft)
+      // Not clamped: past either end the bubble itself rubber-bands and contracts a little instead of stopping dead
+      const left = e.clientX - ulRect.left - drag.centerOffsetX - drag.pillWidth / 2
       pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: drag.pillY,
-        height: drag.pillHeight,
-        opacity: 1,
-        filter: 'blur(0px)',
-      })
+      bubble.drag(left, drag.pillWidth, 0, Math.max(0, ulRect.width - drag.pillWidth), drag.pillY, drag.pillHeight)
     }
     followDragFocus(e.clientX)
   }
@@ -1818,11 +1677,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
                     <div aria-hidden="true" className="gemini-active-glow" />
 
                     <ul ref={ulRef} className="relative flex items-center gap-0.5 sm:gap-1">
-                      {/* Shared sliding and blurring glass pill indicator */}
+                      {/* Spring-physics glass bubble: the active-section highlight (moved by BubbleSpring, never blurred) */}
                       <span
                         ref={pill}
                         aria-hidden="true"
-                        className="absolute top-0 left-0 rounded-full bg-white/15 border border-white/20 shadow-[inset_0_1px_0_rgb(255_255_255/0.3)] pointer-events-none opacity-0 will-change-transform"
+                        className="absolute top-0 left-0 rounded-full bg-white/15 border border-white/20 shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-6px_10px_rgb(255_255_255/0.04),0_4px_14px_rgb(0_0_0/0.18)] pointer-events-none opacity-0 will-change-transform"
                       />
 
                       {links.map((l) => (
