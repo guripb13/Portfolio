@@ -1,0 +1,95 @@
+/*
+ * Fixes for the rainbow glow around the nav (they override the rules in index.css, so that file does not change):
+ *  1. gemini-spin also animated an unregistered CSS variable (--gemini-angle). That forced the whole glow to repaint
+ *     in one piece every 7 seconds, a periodic micro-stutter. It now only rotates (compositor only).
+ *  2. Hovering the nav changed animation-duration, which makes a running animation JUMP. The speed-up is now
+ *     done in Navbar.tsx through playbackRate, which is eased and never jumps.
+ *  3. gemini-aura-pulse animated filter: blur() on a large layer, forever. That is the most expensive thing on the page
+ *     to animate. The blur is now fixed and only opacity + scale breathe (the look is the same).
+ */
+export const NAV_FIX_CSS = `
+@keyframes gemini-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+@keyframes gemini-aura-pulse {
+  0%, 100% { opacity: .65; transform: scale(1); }
+  50% { opacity: .88; transform: scale(1.035); }
+}
+.group\\/nav:hover .gemini-conic-stream { animation-duration: 14s; }
+.gemini-aura-ambient { filter: blur(16px); }
+
+/* Section morph (View Transitions): the old view and the new view are real snapshots of the page. The old one softens,
+   shrinks a hair and fades out while the new one starts slightly larger and out of focus, then focuses and settles into
+   place underneath it. Both share one ease-in-out curve, so the whole page (backgrounds included) is visibly half-way
+   between the two views in the middle of the morph, instead of staying on the old one until the very end. */
+@keyframes nav-morph-out {
+  from { opacity: 1; filter: blur(0px); transform: scale(1); }
+  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 0px)); transform: scale(0.985); }
+}
+@keyframes nav-morph-in {
+  from { filter: blur(var(--nav-morph-blur, 0px)); transform: scale(1.02); }
+  to   { filter: blur(0px); transform: scale(1); }
+}
+/* The destination stays fully opaque the whole time and only the old view fades away over it: the same exact cross-dissolve,
+   but one moving layer instead of two blended ones (no blend mode), which is what keeps it smooth on phones. */
+html.nav-morph::view-transition-group(root) { animation-duration: var(--nav-morph-ms, 700ms); }
+html.nav-morph::view-transition-old(root),
+html.nav-morph::view-transition-new(root) {
+  animation-duration: var(--nav-morph-ms, 700ms);
+  animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+  transform-origin: 50% 50%;
+}
+html.nav-morph::view-transition-old(root) { animation-name: nav-morph-out; z-index: 2; }
+html.nav-morph::view-transition-new(root) { animation-name: nav-morph-in; }
+/* The paired cards and headings: each one travels from its place to its counterpart's place and reshapes, crossfading */
+html.nav-morph::view-transition-group(*) {
+  animation-duration: var(--nav-morph-ms, 700ms);
+  animation-timing-function: cubic-bezier(0.5, 0, 0.35, 1);
+  animation-fill-mode: both;
+}
+html.nav-morph::view-transition-old(*),
+html.nav-morph::view-transition-new(*) { width: 100%; height: 100%; object-fit: fill; mix-blend-mode: normal; }
+/* A paired card is captured on its own, without the page behind it, so its backdrop blur has nothing to blur and would
+   paint as a pale, square-cornered plate. The blur is switched off on the paired cards for the length of the morph. */
+html.nav-morph [style*="view-transition-name: morph-"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* The pairs rack focus while they travel: the card you leave softens as it fades, and the card you land on
+   starts slightly out of focus and sharpens into place. The arriving card stays fully opaque (only the leaving one fades over it), so
+   there is still no blend mode and no see-through dip, and exactly one card is ever visible in each spot. */
+@keyframes nav-morph-pair-fade { from { opacity: 1; } to { opacity: 0; } }
+@keyframes nav-morph-pair-blur-out { from { filter: blur(0px); } to { filter: blur(var(--nav-morph-pair-blur, 0px)); } }
+@keyframes nav-morph-pair-blur-in { from { filter: blur(var(--nav-morph-pair-blur, 0px)); } to { filter: blur(0px); } }
+/* The leaving card blurs quickly (so the two sets of text never show as readable double exposure) while it fades on the ease-in curve.
+   The arriving card stays out of focus until the old one is mostly gone, then sharpens and settles softly. */
+html.nav-morph::view-transition-old(*) {
+  animation-name: nav-morph-pair-fade, nav-morph-pair-blur-out;
+  animation-timing-function: cubic-bezier(0.42, 0, 1, 1), cubic-bezier(0.2, 0.6, 0.4, 1);
+  z-index: 2;
+}
+html.nav-morph::view-transition-new(*) {
+  animation-name: nav-morph-pair-blur-in;
+  animation-timing-function: cubic-bezier(0.35, 0, 0.25, 1);
+}
+/* Phones only: the frosted backdrop blur of the cards is re-computed on every frame of the live destination view, which is the
+   most expensive thing in the morph. It is switched off for the length of the morph (about half a second). */
+html.nav-morph-lite section, html.nav-morph-lite section * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* Neighbouring glide: while the blur veil is strong (the middle of the glide, when the page moves fastest), the cards' own
+   frosted backdrop blur is switched off, so the GPU re-blurs the screen once per frame instead of once per card. It is
+   switched on and off only while the veil hides the change. */
+html.nav-glide-lite section, html.nav-glide-lite section * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* The floating navigation stays crisp and live: it is lifted out of the dissolve */
+html.nav-morph [data-vt="nav"] { view-transition-name: site-nav; }
+html.nav-morph [data-vt="bar"] { view-transition-name: site-bar; }
+html.nav-morph [data-vt="top"] { view-transition-name: site-top; }
+html.nav-morph::view-transition-group(site-nav),
+html.nav-morph::view-transition-group(site-bar),
+html.nav-morph::view-transition-group(site-top) { animation: none; }
+html.nav-morph::view-transition-old(site-nav),
+html.nav-morph::view-transition-old(site-bar),
+html.nav-morph::view-transition-old(site-top) { display: none; }
+html.nav-morph::view-transition-new(site-nav),
+html.nav-morph::view-transition-new(site-bar),
+html.nav-morph::view-transition-new(site-top) { animation: none; mix-blend-mode: normal; }
+`
