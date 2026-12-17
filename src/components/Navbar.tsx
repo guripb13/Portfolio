@@ -38,7 +38,8 @@ const GLASS_MORPH_DURATION = 0.55
 const GLASS_MORPH_BLUR = 2.5
 
 // Far jump to or from the home screen (Hero): peak Gaussian blur in px and total time in seconds. Never a morph.
-const GAUSSIAN_DURATION = 0.55
+const GAUSSIAN_SPEED = 1.7
+const GAUSSIAN_DURATION = 0.55 / GAUSSIAN_SPEED
 const GAUSSIAN_BLUR_DESKTOP = 12
 const GAUSSIAN_BLUR_MOBILE = 7
 
@@ -821,9 +822,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    // The home transition crossfades a fixed blur instead of recalculating the full-screen filter every frame.
-    // Other transitions keep their variable-radius blur.
-    const blurPx = mode === 'gaussian' ? maxBlurPx : Math.round(progress * maxBlurPx * 10) / 10
+    // Increase blur radius in fine increments through the home transition so detail progressively falls out of focus.
+    const blurPx = Math.round(progress * maxBlurPx * 10) / 10
     const isLight = document.documentElement.getAttribute('data-theme') === 'light'
 
     let filterVal: string
@@ -838,7 +838,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       sheen = 'none'
     } else if (mode === 'gaussian') {
       filterVal = `blur(${blurPx}px)`
-      tint = isLight ? 'transparent' : 'rgba(0, 0, 0, 0.10)'
+      tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 10) / 100).toFixed(2)})`
       sheen = 'none'
     } else {
       filterVal = `blur(${blurPx}px)`
@@ -846,15 +846,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 10) / 100).toFixed(2)})`
       sheen = 'none'
     }
-    const veilOpacity = mode === 'gaussian' ? progress.toFixed(3) : '1'
-    const key = `${mode}|${filterVal}|${tint}|${sheen}|${veilOpacity}`
+    const key = `${mode}|${filterVal}|${tint}|${sheen}`
     if (lastVeil.current === key) return
     lastVeil.current = key
 
-    const cursorBlurPx = mode === 'gaussian'
-      ? Math.round(progress * maxBlurPx * 10) / 10
-      : blurPx
-    const cursorBlur = `${cursorBlurPx}px`
+    const cursorBlur = `${blurPx}px`
     if (document.documentElement.style.getPropertyValue('--cursor-toggle-glide-blur') !== cursorBlur) {
       document.documentElement.style.setProperty('--cursor-toggle-glide-blur', cursorBlur)
     }
@@ -865,7 +861,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     }
     if (style.backgroundColor !== tint) style.backgroundColor = tint
     if (style.boxShadow !== sheen) style.boxShadow = sheen
-    if (style.opacity !== veilOpacity) style.opacity = veilOpacity
+    if (style.opacity !== '1') style.opacity = '1'
   }, [])
 
   // Sliding glass bubble update: the BubbleSpring springs the highlight to the active link (no blur, no fixed-duration tween)
