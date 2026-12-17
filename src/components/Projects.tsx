@@ -521,7 +521,7 @@ export default function Projects({ onOpenProject, syncActiveIndex }: ProjectsPro
     const mm = gsap.matchMedia()
     mm.add('(prefers-reduced-motion: no-preference)', () => {
       if (getLite()) return
-      const trigger = { trigger: root.current, start: 'top 85%', toggleActions: 'restart none restart none' as const }
+      const trigger = { trigger: root.current, start: 'top 85%', once: true }
       gsap.fromTo('.work-stage', { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: 'power3.out', scrollTrigger: trigger, clearProps: 'transform,opacity' })
     })
     return () => mm.revert()
