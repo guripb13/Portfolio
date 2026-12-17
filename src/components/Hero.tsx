@@ -104,18 +104,16 @@ export default function Hero({
         { y: 60, opacity: 0, scale: 0.94 },
         { y: 0, opacity: 1, scale: 1, duration: 1.3, delay: 0.25, ease: 'expo.out' }
       )
-      // The copy dissolves as the story moves on to About
+      // The copy fades and moves as the story moves on to About.
       gsap.to('.hero-copy', {
         opacity: 0,
         y: -90,
-        filter: 'blur(10px)',
         ease: 'none',
         scrollTrigger: { trigger: root.current, start: 'top top', end: '65% top', scrub: true },
       })
       gsap.to('.cursor-toggle-scroll', {
         opacity: 0,
         y: -90,
-        filter: 'blur(10px)',
         ease: 'none',
         scrollTrigger: { trigger: root.current, start: 'top top', end: '65% top', scrub: true },
       })
