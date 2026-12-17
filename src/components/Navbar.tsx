@@ -385,6 +385,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   // Speed of the rotating rainbow: eased with the Web Animations API so it never jumps
   const spinRate = useRef({ v: 1 })
   const lastVeil = useRef('')
+  const lastVeilFilter = useRef('none')
   const [active, setActive] = useState('')
   const activeRef = useRef('')
   activeRef.current = active
@@ -810,6 +811,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     if (progress <= 0.001) {
       if (lastVeil.current === 'off') return
       lastVeil.current = 'off'
+      lastVeilFilter.current = 'none'
       document.documentElement.style.setProperty('--cursor-toggle-glide-blur', '0px')
       style.backdropFilter = 'none'
       if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = 'none'
@@ -819,8 +821,9 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    // 0.1px steps: fine enough that the blur never visibly steps, still far fewer updates than every frame
-    const blurPx = Math.round(progress * maxBlurPx * 10) / 10
+    // The home transition crossfades a fixed blur instead of recalculating the full-screen filter every frame.
+    // Other transitions keep their variable-radius blur.
+    const blurPx = mode === 'gaussian' ? maxBlurPx : Math.round(progress * maxBlurPx * 10) / 10
     const isLight = document.documentElement.getAttribute('data-theme') === 'light'
 
     let filterVal: string
@@ -833,22 +836,36 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       filterVal = `blur(${blurPx}px)`
       tint = isLight ? `rgba(238, 242, 251, ${(p * 0.6).toFixed(3)})` : `rgba(5, 6, 13, ${(p * 0.6).toFixed(3)})`
       sheen = 'none'
+    } else if (mode === 'gaussian') {
+      filterVal = `blur(${blurPx}px)`
+      tint = isLight ? 'transparent' : 'rgba(0, 0, 0, 0.10)'
+      sheen = 'none'
     } else {
       filterVal = `blur(${blurPx}px)`
       // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
       tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 10) / 100).toFixed(2)})`
       sheen = 'none'
     }
-    const key = `${mode}|${filterVal}|${tint}|${sheen}`
+    const veilOpacity = mode === 'gaussian' ? progress.toFixed(3) : '1'
+    const key = `${mode}|${filterVal}|${tint}|${sheen}|${veilOpacity}`
     if (lastVeil.current === key) return
     lastVeil.current = key
 
-    document.documentElement.style.setProperty('--cursor-toggle-glide-blur', `${blurPx}px`)
-    style.backdropFilter = filterVal
-    if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = filterVal
-    style.backgroundColor = tint
-    style.boxShadow = sheen
-    style.opacity = '1'
+    const cursorBlurPx = mode === 'gaussian'
+      ? Math.round(progress * maxBlurPx * 10) / 10
+      : blurPx
+    const cursorBlur = `${cursorBlurPx}px`
+    if (document.documentElement.style.getPropertyValue('--cursor-toggle-glide-blur') !== cursorBlur) {
+      document.documentElement.style.setProperty('--cursor-toggle-glide-blur', cursorBlur)
+    }
+    if (lastVeilFilter.current !== filterVal) {
+      style.backdropFilter = filterVal
+      if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = filterVal
+      lastVeilFilter.current = filterVal
+    }
+    if (style.backgroundColor !== tint) style.backgroundColor = tint
+    if (style.boxShadow !== sheen) style.boxShadow = sheen
+    if (style.opacity !== veilOpacity) style.opacity = veilOpacity
   }, [])
 
   // Sliding glass bubble update: the BubbleSpring springs the highlight to the active link (no blur, no fixed-duration tween)
