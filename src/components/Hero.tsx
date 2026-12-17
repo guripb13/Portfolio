@@ -109,6 +109,7 @@ export default function Hero({
       gsap.to('.hero-copy', {
         opacity: 0,
         y: -40,
+        filter: 'blur(12px)',
         ease: 'none',
         scrollTrigger: { trigger: root.current, start: 'top top', end: '30% top', scrub: true },
       })
