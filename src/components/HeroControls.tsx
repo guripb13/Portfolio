@@ -14,11 +14,17 @@ interface HeroControlsProps {
  * Opening: the two buttons dissolve in (blur -> sharp, transparent -> solid) while sliding out of the launcher, one after the other.
  * Closing: the reverse, the far button leaves first.
  * At rest (open) the items carry no filter / transform, so the glass blur of the buttons works normally.
+ *
+ * Joined look (a split button): once open, the launcher and the two buttons form ONE row of equal height.
+ * Only the two outer ends are full pills. Every edge where two buttons meet has a small radius, with a thin gap in between.
+ * Closed, the launcher is a plain round button again (its radius animates between the two shapes).
  */
 const CSS = `
+.hc-root{ --hc-ri: .72rem; --hc-gap: .2rem; }
+
 .hc-tray{
-  position: absolute; left: calc(100% + .5rem); top: 50%; width: max-content; white-space: nowrap;
-  display: flex; align-items: center; gap: .5rem; transform: translateY(-50%);
+  position: absolute; left: calc(100% + var(--hc-gap)); top: 50%; width: max-content; white-space: nowrap;
+  display: flex; align-items: center; gap: var(--hc-gap); transform: translateY(-50%);
 }
 .hc-item{
   opacity: 0; transform: translateX(var(--hc-x, -1.6rem)) scale(.82); transform-origin: left center; filter: blur(10px); visibility: hidden;
@@ -37,6 +43,18 @@ const CSS = `
     visibility 0s linear var(--hc-in, 0ms);
 }
 
+/* ── the joined row: same height, small radius on every inner edge, full pill on the two outer ends ── */
+.hc-root .hc-launcher, .hc-root .hc-item > button{ box-sizing: border-box; height: 2.5rem; }
+.hc-root .hc-item > button{ padding-block: 0; padding-inline: .95rem; border-radius: var(--hc-ri); }
+.hc-root .hc-item:last-child > button{ border-radius: var(--hc-ri) 999px 999px var(--hc-ri); }
+.hc-root .hc-launcher{
+  border-radius: 999px;
+  transition:
+    border-radius .6s cubic-bezier(.16, 1, .3, 1),
+    background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease;
+}
+.hc-root[data-open="true"] .hc-launcher{ border-radius: 999px var(--hc-ri) var(--hc-ri) 999px; }
+
 /* the two logos inside the launcher swap places: the pair dissolves, the fold-back arrow dissolves in */
 .hc-ico{
   position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
@@ -46,9 +64,9 @@ const CSS = `
 .hc-ico[data-show="true"]{ opacity: 1; transform: none; filter: none; }
 
 @media (prefers-reduced-motion: reduce){
-  .hc-item, .hc-tray[data-open="true"] .hc-item, .hc-ico{ transition-duration: 0s !important; transition-delay: 0s !important; }
+  .hc-item, .hc-tray[data-open="true"] .hc-item, .hc-ico, .hc-root .hc-launcher{ transition-duration: 0s !important; transition-delay: 0s !important; }
 }
-html.lite-mode .hc-item, html.lite-mode .hc-tray[data-open="true"] .hc-item, html.lite-mode .hc-ico{
+html.lite-mode .hc-item, html.lite-mode .hc-tray[data-open="true"] .hc-item, html.lite-mode .hc-ico, html.lite-mode .hc-root .hc-launcher{
   transition-duration: 0s !important; transition-delay: 0s !important;
 }
 `
@@ -108,7 +126,7 @@ export default function HeroControls({ cursorEnabled, onCursorToggle }: HeroCont
   }, [open])
 
   return (
-    <div ref={rootRef} className="relative inline-flex items-center">
+    <div ref={rootRef} data-open={open} className="hc-root relative inline-flex items-center">
       <style>{CSS}</style>
 
       <button
@@ -120,7 +138,7 @@ export default function HeroControls({ cursorEnabled, onCursorToggle }: HeroCont
         aria-controls={trayId}
         title="Cursor & Morph"
         onClick={toggle}
-        className="cursor-toggle-glide btn btn-ghost pointer-events-auto relative z-10 inline-flex h-10 w-10 shrink-0 items-center justify-center border border-white/15 p-0 backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70"
+        className="hc-launcher cursor-toggle-glide btn btn-ghost pointer-events-auto relative z-10 inline-flex h-10 w-10 shrink-0 items-center justify-center border border-white/15 p-0 backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70"
       >
         {/* both logos in one: the cursor arrow and the morphing (dashed) square */}
         <span className="hc-ico" data-show={!open} aria-hidden="true">
