@@ -1191,16 +1191,16 @@ html[data-theme="light"] .cursor-dot {
 }
 
 /* Theme and animation toggles form one capsule while remaining separate controls. */
-.header-toggle-pair { gap: 2px; }
+.header-toggle-pair { gap: 4px; }
 .header-toggle-pair > .hdr-btn {
   border-color: rgb(var(--accent) / .24) !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 3px 10px rgb(var(--accent) / .08) !important;
 }
 .header-toggle-pair > .hdr-btn:first-child {
-  border-radius: 999px 0 0 999px !important;
+  border-radius: 999px 10px 10px 999px !important;
 }
 .header-toggle-pair > .hdr-btn:last-child {
-  border-radius: 0 999px 999px 0 !important;
+  border-radius: 10px 999px 999px 10px !important;
 }
 .header-toggle-pair > .hdr-btn:focus-visible {
   outline-offset: 3px;
