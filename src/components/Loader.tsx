@@ -104,7 +104,7 @@ const mixHex = (a: string, b: string, t: number) => {
   const ca = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16))
   const cb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16))
   const c = ca.map((v, i) => Math.round(lerp(v, cb[i], t)))
-  return `rgb(${c[0]},${c[1]},${c[2]})`
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`
 }
 
 /* ONE continuous, eased colour ramp for the whole ball: head -> body -> tail.
@@ -226,7 +226,7 @@ export default function Loader({ onReady, onExited }: Props) {
     let grads: SVGLinearGradientElement[] = []
     let stops: SVGStopElement[][] = []
     let lastBlobColorMix = -1
-    const blobThemeColor = getComputedStyle(document.documentElement).getPropertyValue('--color-neon').trim() || '#3d8bff'
+    const blobThemeColor = getComputedStyle(document.documentElement).getPropertyValue('--color-neon-soft').trim() || '#7db4ff'
     const paintBlobColors = (amount: number) => {
       if (Math.abs(amount - lastBlobColorMix) < 0.005) return
       lastBlobColorMix = amount
