@@ -83,7 +83,7 @@ const C = 2 * Math.PI * R
 const LENS_BLUR = 4                // px
 const GLOW_OPACITY = 0.32          // coloured light turning slowly behind the lens
 
-/* ring + background colour for a whole percent: soft blue at 0%, fully vibrant pink at 100%, one even step per percent */
+/* ring + circle colour (never the page background) for a whole percent: soft blue at 0%, fully vibrant pink at 100%, one even step per percent */
 const paint = (el: HTMLElement | null, pct: number) => {
   if (!el) return
   const k = pct / 100
@@ -586,7 +586,7 @@ export default function Loader({ onReady, onExited }: Props) {
       aria-label="Loading portfolio"
       className="fixed inset-0 z-[200] grid place-items-center bg-void px-6 py-10 overflow-hidden pointer-events-auto will-change-[opacity] [min-height:100dvh]"
       style={{
-        backgroundImage: 'radial-gradient(circle 75vmax at 50% 50%, hsl(var(--ld-h, 210) var(--ld-s, 45%) 60% / var(--ld-a, .1)), hsl(calc(var(--ld-h, 210) + 35) var(--ld-s, 45%) 60% / calc(var(--ld-a, .1) * .45)) 55%, transparent 90%)',
+        backgroundImage: 'radial-gradient(circle 50vmax at 50% 50%, rgb(107 122 241 / .10), transparent 75%)',
         height: '100dvh',
         contain: 'layout paint',
         touchAction: 'none',
@@ -661,11 +661,11 @@ export default function Loader({ onReady, onExited }: Props) {
               zIndex: 1,
               inset: `${(100 - LENS) / 2}%`,
               background:
-                'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%)',
+                'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%), hsl(var(--ld-h, 210) var(--ld-s, 45%) 60% / var(--ld-a, .1))',
               backdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               WebkitBackdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               boxShadow:
-                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px hsl(var(--ld-h, 210) var(--ld-s, 45%) 60% / var(--ld-a, .1)), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 18px 34px -18px rgba(8,20,56,.28)',
+                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px hsl(var(--ld-h, 210) var(--ld-s, 45%) 60% / var(--ld-a, .1)), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 0 56px 8px hsl(var(--ld-h, 210) var(--ld-s, 45%) 60% / calc(var(--ld-a, .1) * .75)), 0 18px 34px -18px rgba(8,20,56,.28)',
             }}
           >
             {/* bevelled rim: bright top-left and bottom-right, faint between */}
