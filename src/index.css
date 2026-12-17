@@ -1190,6 +1190,27 @@ html[data-theme="light"] .cursor-dot {
   pointer-events: auto;
 }
 
+/* Theme and animation toggles form one capsule while remaining separate controls. */
+.header-toggle-pair { gap: 2px; }
+.header-toggle-pair > .hdr-btn {
+  border-color: rgb(var(--accent) / .24) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 3px 10px rgb(var(--accent) / .08) !important;
+}
+.header-toggle-pair > .hdr-btn:first-child {
+  border-radius: 999px 0 0 999px !important;
+}
+.header-toggle-pair > .hdr-btn:last-child {
+  border-radius: 0 999px 999px 0 !important;
+}
+.header-toggle-pair > .hdr-btn:focus-visible {
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .header-toggle-pair > .hdr-btn:hover {
+    border-color: rgb(var(--accent) / .42) !important;
+  }
+}
+
 /* Tablet widths: round icon buttons, so the back-to-top button has room beside the pill */
 @media (max-width: 1023px) {
   .hdr-btn { width: 2.75rem; height: 2.75rem; padding: 0 !important; }

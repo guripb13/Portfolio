@@ -1773,7 +1773,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         }`}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center">
-          <div className="justify-self-start flex items-center gap-2">
+          <div className="header-toggle-pair justify-self-start flex items-center gap-2">
             <ThemeToggle className="hdr-btn" />
             <AnimationsToggle className="hdr-btn" />
           </div>
@@ -1797,7 +1797,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center md:grid-cols-[1fr_auto_1fr]">
           {/* LEFT: theme + animations */}
-          <div className="hidden md:flex justify-start items-center gap-2">
+          <div className="header-toggle-pair hidden md:flex justify-start items-center gap-2">
             <ThemeToggle className="hdr-btn" />
             <AnimationsToggle className="hdr-btn" />
           </div>
