@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { gsap } from '../lib/gsap'
-import { shouldReduceMotion } from '../lib/motion'
 
 export interface ZoomState {
   idx: number            // which project panel it came from
@@ -16,7 +15,8 @@ interface Props {
   closeRequest?: number  // increases when the parent wants it closed (phone / browser Back button)
 }
 
-const reduce = shouldReduceMotion
+// Only the OS setting counts here: the Animations button never changes how a certificate picture opens or closes
+const reduce = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export default function ImageLightbox({ zoom, onClosed, closeRequest = 0 }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)

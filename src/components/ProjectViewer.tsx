@@ -9,7 +9,6 @@ import {
   type Flight,
 } from '../lib/certificateFlip'
 import { gsap } from '../lib/gsap'
-import { shouldReduceMotion } from '../lib/motion'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
 import ProjectArt from './ProjectArt'
@@ -37,7 +36,8 @@ interface ProjectViewerProps {
 
 /** Everything inside a panel that fades in / out around the flying picture */
 const TEXT_SELECTOR = '.project-detail-content > *, .pv-caption'
-const prefersReducedMotion = shouldReduceMotion
+// Only the OS setting counts here: the site's Animations button never changes how a certificate opens or closes
+const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function TextScroller({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -143,7 +143,6 @@ const LANDSCAPE_CSS = `
 @media (prefers-reduced-motion:reduce){
   .pv-controls{transition:none}
 }
-html.lite-mode .pv-controls{transition:none}
 /* while the certificate picture is flying, the real cards underneath must not react to the pointer */
 .project-viewer[data-flying="true"] .viewer-visual{pointer-events:none}
 `
