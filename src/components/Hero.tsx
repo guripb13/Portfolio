@@ -104,18 +104,23 @@ export default function Hero({
         { y: 60, opacity: 0, scale: 0.94 },
         { y: 0, opacity: 1, scale: 1, duration: 1.3, delay: 0.25, ease: 'expo.out' }
       )
-      // The copy fades and moves as the story moves on to About.
+      // The copy fades and dissolves as the story moves on to About.
       gsap.to('.hero-copy', {
         opacity: 0,
         y: -40,
         ease: 'none',
-        scrollTrigger: { trigger: root.current, start: 'top top', end: '45% top', scrub: true },
+        scrollTrigger: { trigger: root.current, start: 'top top', end: '30% top', scrub: true },
       })
       gsap.to('.cursor-toggle-scroll', {
         opacity: 0,
         y: -40,
         ease: 'none',
-        scrollTrigger: { trigger: root.current, start: 'top top', end: '45% top', scrub: true },
+        scrollTrigger: { trigger: root.current, start: 'top top', end: '30% top', scrub: true },
+      })
+      gsap.to('.hero-fade, .hero-blur-target', {
+        filter: 'blur(3px)',
+        ease: 'none',
+        scrollTrigger: { trigger: root.current, start: 'top top', end: '30% top', scrub: true },
       })
     })
     return () => mm.revert()
@@ -162,7 +167,7 @@ export default function Hero({
             Yellow box: the intro is an "L" – narrow column beside the portrait, then full width underneath.
             Green box : the enlarged portrait floats right, filling the empty cavity of the L. */}
         <div className="hidden w-full md:col-span-2 md:block lg:hidden">
-          <ScatterHeading text={resume.headline} scale={0.7} />
+          <ScatterHeading text={resume.headline} scale={0.7} className="hero-blur-target" />
 
           <div className="flow-root md:mt-[clamp(0.75rem,2.4svh,1.5rem)]">
             <Portrait
@@ -178,7 +183,7 @@ export default function Hero({
 
         {/* ════════════════ DESKTOP LAYOUT (lg and up): unchanged ════════════════ */}
         <div className="hidden w-full lg:block">
-          <ScatterHeading text={resume.headline} />
+          <ScatterHeading text={resume.headline} className="hero-blur-target" />
           <p className="hero-fade lg:mt-[clamp(1rem,3.2svh,2rem)] max-w-[52ch] lg:text-[clamp(0.875rem,2.2svh,1.2rem)] leading-relaxed text-mist">
             {resume.intro}
           </p>
