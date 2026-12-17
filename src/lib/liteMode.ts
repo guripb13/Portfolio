@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react'
 
-let lite = false
+/* Phones start with Animations OFF (the lighter experience); desktops and tablets start ON. The button still toggles it. */
+let lite = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches
+if (lite && typeof document !== 'undefined') document.documentElement.classList.add('lite-mode')
 const listeners = new Set<() => void>()
 
 export const getLite = () => lite
