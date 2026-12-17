@@ -9,13 +9,13 @@ const STORAGE_KEY = 'portfolio.morph'
 
 const load = (): boolean => {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) !== 'off'
+    return window.localStorage.getItem(STORAGE_KEY) === 'on'
   } catch {
-    return true /* storage is blocked (private mode, strict settings): use the default */
+    return false /* storage is blocked (private mode, strict settings): use the default (off) */
   }
 }
 
-let enabled = typeof window === 'undefined' ? true : load()
+let enabled = typeof window === 'undefined' ? false : load()
 
 /* Morph off: the paired cards and headings lose their view-transition-name, so the browser has nothing to pair and only
    the soft dissolve of the whole page remains. Done in CSS so the navigation code needs no change. */
@@ -56,4 +56,4 @@ const subscribe = (cb: () => void) => {
   }
 }
 
-export const useMorphEnabled = () => useSyncExternalStore(subscribe, getMorphEnabled, () => true)
+export const useMorphEnabled = () => useSyncExternalStore(subscribe, getMorphEnabled, () => false)
