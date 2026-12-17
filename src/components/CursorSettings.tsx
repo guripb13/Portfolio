@@ -1,0 +1,456 @@
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { useLiteMode } from '../lib/liteMode'
+import { CURSOR_MODES, setCursorMode, useCursorMode, type CursorMode } from '../lib/cursorSettings'
+
+interface CursorSettingsProps {
+  /** Is the custom cursor on? */
+  enabled: boolean
+  /** Turns the custom cursor on / off */
+  onToggle?: () => void
+}
+
+const PANEL_W = 320 // px
+const GAP = 10 // px between the button and the panel
+const CLOSE_MS = 220 // matches the closing transition in the CSS
+
+const ICON_PROPS = {
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.7,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  className: 'h-[1.05rem] w-[1.05rem]',
+}
+
+const MODES: Record<CursorMode, { label: string; desc: string; isDefault?: boolean; icon: ReactNode }> = {
+  optimized: {
+    label: 'Optimized',
+    isDefault: true,
+    desc: 'The circle melts into the dot over cards, the nav bar and other busy spots.',
+    icon: (
+      <svg {...ICON_PROPS}>
+        <circle cx="12" cy="12" r="8.5" strokeDasharray="2.3 3.4" />
+        <circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
+  max: {
+    label: 'Max',
+    desc: 'The circle never disappears. It stays on every section, no exceptions.',
+    icon: (
+      <svg {...ICON_PROPS}>
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
+  efficiency: {
+    label: 'Efficiency',
+    desc: 'Same hiding as Optimized, but no liquid physics. The ring simply follows you.',
+    icon: (
+      <svg {...ICON_PROPS}>
+        <path d="M13.2 3 5.5 13.2h5.6L10.4 21l8.1-10.4h-5.7L13.2 3Z" />
+      </svg>
+    ),
+  },
+}
+
+const CSS = `
+.cs-panel{
+  --cs-bg: linear-gradient(145deg, rgb(26 34 68 / .8) 0%, rgb(11 15 36 / .88) 100%);
+  --cs-border: rgb(255 255 255 / .14);
+  --cs-edge: rgb(255 255 255 / .22);
+  --cs-shadow: 0 28px 64px -14px rgb(0 0 0 / .65), 0 8px 24px rgb(0 0 0 / .35);
+  --cs-ink: var(--color-frost);
+  --cs-dim: var(--color-mist);
+  --cs-line: rgb(255 255 255 / .09);
+  --cs-chip: rgb(255 255 255 / .05);
+  --cs-chip-hover: rgb(255 255 255 / .09);
+  --cs-track: rgb(154 166 199 / .28);
+  --cs-on-soft: rgb(var(--accent) / .15);
+  --cs-on-line: rgb(125 180 255 / .55);
+  position: fixed; z-index: 60; box-sizing: border-box; max-height: calc(100svh - 7rem); overflow-y: auto; overscroll-behavior: contain;
+  padding: .85rem; border-radius: 1.4rem; color: var(--cs-ink);
+  background: var(--cs-bg); border: 1px solid var(--cs-border);
+  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: var(--cs-shadow), inset 0 1px 0 var(--cs-edge);
+  font-size: .8125rem; line-height: 1.4; text-align: left;
+  transform-origin: 2rem 100%;
+  opacity: 0; transform: translateY(10px) scale(.96); pointer-events: none;
+  transition: opacity .22s ease, transform .32s cubic-bezier(.16, 1, .3, 1);
+}
+html[data-theme="light"] .cs-panel{
+  --cs-bg: linear-gradient(145deg, rgb(252 253 255 / .97) 0%, rgb(228 237 253 / .94) 100%);
+  --cs-border: rgb(37 99 235 / .18);
+  --cs-edge: rgb(255 255 255 / .95);
+  --cs-shadow: 0 28px 60px -16px rgb(20 45 95 / .3), 0 8px 22px rgb(20 45 95 / .1);
+  --cs-line: rgb(37 99 235 / .13);
+  --cs-chip: rgb(37 99 235 / .05);
+  --cs-chip-hover: rgb(37 99 235 / .1);
+  --cs-track: rgb(75 85 116 / .3);
+  --cs-on-soft: rgb(37 99 235 / .1);
+  --cs-on-line: rgb(37 99 235 / .5);
+}
+.cs-panel[data-state="open"]{ opacity: 1; transform: none; pointer-events: auto; }
+.cs-panel button{ font: inherit; color: inherit; text-align: left; }
+
+.cs-head{ display: flex; align-items: center; justify-content: space-between; padding: .1rem .3rem .65rem; }
+.cs-title{ font-family: var(--font-display); font-weight: 700; font-size: .95rem; letter-spacing: -.01em; }
+.cs-status{
+  font-size: .6rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: .15rem .5rem; border-radius: 999px;
+  background: rgb(var(--accent) / .12); color: var(--color-neon-soft);
+}
+.cs-status[data-on="false"]{ background: rgb(154 166 199 / .16); color: var(--cs-dim); }
+
+.cs-row{
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem .75rem;
+  border-radius: 1rem; background: var(--cs-chip); border: 1px solid var(--cs-line);
+}
+.cs-label{ display: block; font-weight: 600; }
+.cs-sub{ display: block; font-size: .72rem; color: var(--cs-dim); }
+
+.cs-switch{
+  position: relative; flex: none; width: 2.65rem; height: 1.5rem; padding: 0; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--cs-line); background: var(--cs-track);
+  transition: background-color .25s ease, border-color .25s ease, box-shadow .25s ease;
+}
+.cs-switch[aria-checked="true"]{
+  background: rgb(var(--accent)); border-color: var(--cs-on-line); box-shadow: 0 0 16px -2px rgb(var(--accent) / .65);
+}
+.cs-knob{
+  position: absolute; top: 50%; left: .18rem; width: 1.1rem; height: 1.1rem; margin-top: -.55rem; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); transition: transform .32s cubic-bezier(.34, 1.56, .64, 1);
+}
+.cs-switch[aria-checked="true"] .cs-knob{ transform: translateX(1.12rem); }
+
+.cs-eyebrow{
+  margin: .95rem .35rem .5rem; font-size: .66rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--cs-dim);
+}
+.cs-group{ display: grid; gap: .45rem; transition: opacity .25s ease; }
+.cs-group[data-disabled="true"]{ opacity: .45; }
+
+.cs-opt{
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .75rem; width: 100%; cursor: pointer;
+  padding: .7rem .75rem; border-radius: 1rem; background: var(--cs-chip); border: 1px solid var(--cs-line);
+  transition: background-color .2s ease, border-color .2s ease, box-shadow .25s ease;
+}
+@media (hover: hover){ .cs-opt:hover:not(:disabled){ background: var(--cs-chip-hover); } }
+.cs-opt:disabled{ cursor: default; }
+.cs-opt[aria-checked="true"]{
+  background: var(--cs-on-soft); border-color: var(--cs-on-line);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / .16), 0 0 24px -8px rgb(var(--accent) / .55);
+}
+.cs-ico{
+  display: grid; place-items: center; width: 2.05rem; height: 2.05rem; border-radius: .7rem;
+  background: rgb(var(--accent) / .1); color: var(--color-neon-soft); transition: background-color .2s ease;
+}
+.cs-opt[aria-checked="true"] .cs-ico{ background: rgb(var(--accent) / .22); }
+.cs-name{ display: flex; align-items: center; gap: .45rem; font-weight: 600; }
+.cs-def{
+  font-size: .56rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; padding: .1rem .4rem; border-radius: 999px;
+  background: rgb(var(--accent) / .14); color: var(--color-neon-soft);
+}
+.cs-desc{ display: block; margin-top: .1rem; font-size: .72rem; line-height: 1.35; color: var(--cs-dim); }
+.cs-radio{
+  position: relative; width: 1.05rem; height: 1.05rem; border-radius: 50%; border: 1.5px solid var(--cs-dim);
+  transition: border-color .2s ease;
+}
+.cs-radio::after{
+  content: ""; position: absolute; inset: 2px; border-radius: 50%; background: rgb(var(--accent));
+  transform: scale(0); transition: transform .3s cubic-bezier(.34, 1.56, .64, 1);
+}
+.cs-opt[aria-checked="true"] .cs-radio{ border-color: rgb(var(--accent)); }
+.cs-opt[aria-checked="true"] .cs-radio::after{ transform: scale(1); }
+
+.cs-note{ margin: .75rem .35rem .1rem; font-size: .72rem; color: var(--cs-dim); }
+
+/* the page-wide focus style rounds every focused element to 8px: keep our own shapes */
+.cs-panel button:focus-visible{ outline: 2px solid var(--color-neon-soft); outline-offset: 2px; }
+.cs-panel .cs-switch:focus-visible{ border-radius: 999px; }
+.cs-panel .cs-opt:focus-visible{ border-radius: 1rem; }
+
+@media (prefers-reduced-motion: reduce){
+  .cs-panel, .cs-switch, .cs-knob, .cs-opt, .cs-radio::after{ transition-duration: 0s !important; }
+}
+html.lite-mode .cs-panel, html.lite-mode .cs-switch, html.lite-mode .cs-knob, html.lite-mode .cs-opt, html.lite-mode .cs-radio::after{
+  transition-duration: 0s !important;
+}
+`
+
+/**
+ * The Cursor button of the hero. It opens a small settings panel above itself with two controls:
+ *  1. the custom cursor on / off switch
+ *  2. the OUTER CIRCLE mode: Optimized (default), Max or Efficiency (see lib/cursorSettings.ts)
+ *
+ * The panel is drawn into <body> (like the cursor itself), so no parent with overflow, filter or transform can clip or blur it.
+ */
+export default function CursorSettings({ enabled, onToggle }: CursorSettingsProps) {
+  const mode = useCursorMode()
+  const lite = useLiteMode()
+  const uid = useId()
+  const panelId = `${uid}-panel`
+  const switchLabelId = `${uid}-switch`
+  const groupLabelId = `${uid}-group`
+
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const groupRef = useRef<HTMLDivElement>(null)
+  const scrollAt = useRef(0)
+
+  const [open, setOpen] = useState(false) // what the person asked for
+  const [present, setPresent] = useState(false) // the panel is in the page (kept a moment after closing, for the exit animation)
+  const [shown, setShown] = useState(false) // the panel is in its open look (drives the CSS transition)
+  const [pos, setPos] = useState({ left: 12, bottom: 12, width: PANEL_W })
+
+  const close = useCallback((returnFocus: boolean) => {
+    setOpen(false)
+    if (returnFocus) triggerRef.current?.focus()
+  }, [])
+
+  const openPanel = () => {
+    const t = triggerRef.current
+    if (t) {
+      const r = t.getBoundingClientRect()
+      const vw = window.innerWidth
+      const width = Math.min(PANEL_W, vw - 24)
+      setPos({
+        left: Math.round(Math.max(12, Math.min(r.left, vw - width - 12))),
+        bottom: Math.round(window.innerHeight - r.top + GAP),
+        width,
+      })
+    }
+    scrollAt.current = window.scrollY
+    setOpen(true)
+  }
+
+  // Mount first, then flip to the open look one frame later so the entrance can animate. Closing does the reverse.
+  useEffect(() => {
+    if (open) {
+      setPresent(true)
+      let raf2 = 0
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setShown(true))
+      })
+      return () => {
+        cancelAnimationFrame(raf1)
+        cancelAnimationFrame(raf2)
+      }
+    }
+    setShown(false)
+    const id = window.setTimeout(() => setPresent(false), CLOSE_MS)
+    return () => window.clearTimeout(id)
+  }, [open])
+
+  // Keyboard users land on the first control as soon as the panel is open
+  useEffect(() => {
+    if (shown) panelRef.current?.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: true })
+  }, [shown])
+
+  // Close on: a click outside, Escape, scrolling away, resizing, or the page gliding to another section
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (e: PointerEvent) => {
+      const n = e.target as Node | null
+      if (n && (panelRef.current?.contains(n) || triggerRef.current?.contains(n))) return
+      close(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        close(true)
+      }
+    }
+    const onScroll = () => {
+      if (Math.abs(window.scrollY - scrollAt.current) > 24) close(false)
+    }
+    const onAway = () => close(false)
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onAway)
+    window.addEventListener('nav-glide-start', onAway)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onAway)
+      window.removeEventListener('nav-glide-start', onAway)
+    }
+  }, [open, close])
+
+  // Tab stays inside the open panel
+  const onPanelKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab') return
+    const items = Array.from(
+      panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]):not([tabindex="-1"])') ?? [],
+    )
+    if (!items.length) return
+    const first = items[0]
+    const last = items[items.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && active === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+
+  // Arrow keys move the choice, like any radio group
+  const onGroupKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!enabled) return
+    const dir = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
+    if (!dir) return
+    e.preventDefault()
+    const next = CURSOR_MODES[(CURSOR_MODES.indexOf(mode) + dir + CURSOR_MODES.length) % CURSOR_MODES.length]
+    setCursorMode(next)
+    requestAnimationFrame(() => groupRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+  }
+
+  const note = lite
+    ? 'Animations are off, so the custom cursor stays hidden until you turn them back on.'
+    : !enabled
+      ? 'Turn the custom cursor on to choose how its circle behaves.'
+      : null
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        data-cursor-hide
+        aria-label={`Cursor settings, custom cursor ${enabled ? 'on' : 'off'}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        title="Cursor settings"
+        onClick={() => (open ? close(false) : openPanel())}
+        className="cursor-toggle-glide btn btn-ghost pointer-events-auto items-center gap-2 border border-white/15 px-3 py-2 text-xs font-medium backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+          <path d="M5 3.5v17l5-4.5 3.2 4.5 2.2-1.6-3.1-4.5H19L5 3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+        <span>Cursor</span>
+        <span
+          aria-hidden="true"
+          className={`rounded-full px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide transition-colors ${
+            enabled ? 'bg-neon/10 text-neon' : 'bg-void/10 text-mist'
+          }`}
+        >
+          {enabled ? 'On' : 'Off'}
+        </span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-3 w-3 transition-transform duration-300"
+          style={{ transform: open ? 'rotate(180deg)' : 'none' }}
+        >
+          <path d="m6 15 6-6 6 6" />
+        </svg>
+      </button>
+
+      {present &&
+        createPortal(
+          <>
+            <style>{CSS}</style>
+            <div
+              ref={panelRef}
+              id={panelId}
+              role="dialog"
+              aria-label="Cursor settings"
+              data-cursor-hide
+              data-state={shown ? 'open' : 'closed'}
+              className="cs-panel"
+              style={{ left: pos.left, bottom: pos.bottom, width: pos.width }}
+              onKeyDown={onPanelKeyDown}
+            >
+              <div className="cs-head">
+                <span className="cs-title">Cursor</span>
+                <span className="cs-status" data-on={enabled}>
+                  {enabled ? 'On' : 'Off'}
+                </span>
+              </div>
+
+              {/* 1 · on / off */}
+              <div className="cs-row">
+                <div>
+                  <span className="cs-label" id={switchLabelId}>
+                    Custom cursor
+                  </span>
+                  <span className="cs-sub">Swap the system pointer for the liquid one</span>
+                </div>
+                <button type="button" role="switch" aria-checked={enabled} aria-labelledby={switchLabelId} onClick={onToggle} className="cs-switch">
+                  <span className="cs-knob" aria-hidden="true" />
+                </button>
+              </div>
+
+              {/* 2 · outer circle */}
+              <p className="cs-eyebrow" id={groupLabelId}>
+                Outer circle
+              </p>
+              <div
+                ref={groupRef}
+                role="radiogroup"
+                aria-labelledby={groupLabelId}
+                aria-disabled={!enabled}
+                data-disabled={!enabled}
+                className="cs-group"
+                onKeyDown={onGroupKeyDown}
+              >
+                {CURSOR_MODES.map((m) => {
+                  const info = MODES[m]
+                  const selected = mode === m
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      aria-describedby={`${uid}-${m}`}
+                      tabIndex={selected ? 0 : -1}
+                      disabled={!enabled}
+                      onClick={() => setCursorMode(m)}
+                      className="cs-opt"
+                    >
+                      <span className="cs-ico" aria-hidden="true">
+                        {info.icon}
+                      </span>
+                      <span>
+                        <span className="cs-name">
+                          {info.label}
+                          {info.isDefault && <span className="cs-def">Default</span>}
+                        </span>
+                        <span className="cs-desc" id={`${uid}-${m}`}>
+                          {info.desc}
+                        </span>
+                      </span>
+                      <span className="cs-radio" aria-hidden="true" />
+                    </button>
+                  )
+                })}
+              </div>
+
+              {note && <p className="cs-note">{note}</p>}
+            </div>
+          </>,
+          document.body,
+        )}
+    </>
+  )
+}

@@ -1,8 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { gsap } from '../lib/gsap'
+import { useShouldReduceMotion } from '../lib/motion'
 
-/** Only real elements (cards, buttons) fade the ambient glow. Empty section space must NOT count. */
+/** Only real elements (cards, buttons) dim the ambient glow. Empty section space must NOT count. */
 const HOVER_TARGETS = '.glass, .btn'
+/** How far the glow dims on hover. Never 0: the glass cards tint themselves (via backdrop-filter)
+ *  from whatever colour is actually behind them, so the light needs to stay present to react with. */
+const HOVER_DIM_OPACITY = 0.4
 
 /**
  * rgb     : glow colour (a spread of blues)
@@ -47,21 +51,57 @@ const GLOWS = [
   },
 ]
 
+/** Phones and touch-only screens. The throttle below is OFF on desktop (mouse + wide window), whatever the hardware. */
+const MOBILE_MQ = '(max-width: 767px), (hover: none) and (pointer: coarse)'
+
+/**
+ * MOBILE ONLY: how often the orbit is redrawn (seconds between updates). 0 = every frame, which is what desktop always does.
+ * The glows drift at most ~20px per second, so on a phone a redraw 30 (or, on a low-end phone, 20) times a second moves
+ * them by about 1px between redraws: not visible, but the ~30 glass layers above this one have to re-blur far less often.
+ */
+function orbitInterval(mobile: boolean): number {
+  if (!mobile) return 0
+  const nav = navigator as Navigator & { deviceMemory?: number }
+  const weak = (nav.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4
+  return weak ? 1 / 20 : 1 / 30
+}
+
 export default function AmbientGlow() {
   const containerRef = useRef<HTMLDivElement>(null)
   const glowRefs = useRef<(HTMLDivElement | null)[]>([])
+  // Live: toggling Animations off stops the orbit immediately, no reload needed.
+  const reduced = useShouldReduceMotion()
 
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const glowEls = glowRefs.current
+
+    // MOBILE ONLY: the viewport size is cached (measured on resize) and the orbit is redrawn less often.
+    // On desktop `interval` is 0, so the size is read live and the orbit is drawn every frame, exactly as before.
+    const mobileMq = window.matchMedia(MOBILE_MQ)
+    let interval = orbitInterval(mobileMq.matches)
+    const onMq = () => { interval = orbitInterval(mobileMq.matches) }
+    mobileMq.addEventListener('change', onMq)
+
+    let cw = window.innerWidth
+    let ch = window.innerHeight
+    const measure = () => {
+      cw = window.innerWidth
+      ch = window.innerHeight
+    }
+    window.addEventListener('resize', measure, { passive: true })
+
+    let lastDraw = -Infinity
 
     // Orbit loop driven by GSAP ticker
     const updateOrbit = (time: number) => {
-      const w = window.innerWidth
-      const h = window.innerHeight
+      // 0.9: keeps an even rhythm when frame times jitter
+      if (interval && time - lastDraw < interval * 0.9) return
+      lastDraw = time
+      const w = interval ? cw : window.innerWidth
+      const h = interval ? ch : window.innerHeight
       const cx = w * 0.5
       const cy = h * 0.5
       const longSide = Math.max(w, h)
@@ -101,7 +141,7 @@ export default function AmbientGlow() {
         if (!isFadedOut) {
           isFadedOut = true
           gsap.to(container, {
-            opacity: 0,
+            opacity: HOVER_DIM_OPACITY,
             duration: 1.8,
             ease: 'power2.out',
             overwrite: 'auto',
@@ -145,6 +185,8 @@ export default function AmbientGlow() {
     }
 
     return () => {
+      mobileMq.removeEventListener('change', onMq)
+      window.removeEventListener('resize', measure)
       if (!reduced) {
         gsap.ticker.remove(updateOrbit)
       }
@@ -156,7 +198,7 @@ export default function AmbientGlow() {
         window.clearTimeout(leaveTimer)
       }
     }
-  }, [])
+  }, [reduced])
 
   return (
     <div

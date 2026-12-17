@@ -30,3 +30,30 @@ the pointer while it contracts and expands. The center dot is not part of this
 animation. The transition takes 0.42 seconds and becomes instantaneous when
 reduced motion is requested. The custom cursor is only shown on supported
 desktop pointers.
+
+## Cursor settings (outer circle modes)
+
+The **Cursor** button in the hero opens a settings panel above it with two
+controls:
+
+1. **Custom cursor** on / off switch.
+2. **Outer circle** mode (only available while the cursor is on):
+
+| Mode | Membrane hides over the areas above | Liquid physics |
+| --- | --- | --- |
+| **Optimized** (default) | yes | yes |
+| **Max** | never, the circle stays visible on every section | yes |
+| **Efficiency** | yes | no, the ring follows the pointer with a plain smooth follow |
+
+The choice is stored in `localStorage` (`portfolio.cursor-mode`) by
+`src/lib/cursorSettings.ts`. `CustomCursor` reads the mode live, so switching
+it never remounts the cursor: the target under the pointer is re-evaluated at
+once, so the circle expands or contracts right away.
+
+Efficiency reuses the engine's reduced-motion path (`snap`), at a calmer follow
+rate (`EFFICIENCY_FOLLOW` in `CustomCursor.tsx`). Reduced motion always wins and
+keeps its own instant follow.
+
+The panel itself lives in `src/components/CursorSettings.tsx`. It is drawn into
+`<body>`, carries `data-cursor-hide` like the button, and is themed for both the
+dark and the light theme.

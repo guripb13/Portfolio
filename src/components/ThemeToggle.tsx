@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTheme, toggleTheme, THEME_FX_MS } from '../lib/theme'
+import { shouldReduceMotion } from '../lib/motion'
 
 interface ThemeToggleProps {
   className?: string
@@ -13,7 +14,7 @@ export default function ThemeToggle({ className = '', compact = false }: ThemeTo
   // The icon + label swap when the blur is at its peak, so the change happens "inside" the blur
   const [shownTheme, setShownTheme] = useState(theme)
   useEffect(() => {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reduced = shouldReduceMotion()
         const id = window.setTimeout(() => setShownTheme(theme), reduced ? 0 : THEME_FX_MS / 2)
     return () => window.clearTimeout(id)
   }, [theme])

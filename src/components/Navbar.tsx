@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLenis } from 'lenis/react'
-import { gsap, useGSAP } from '../lib/gsap'
+import { gsap, ScrollTrigger, useGSAP } from '../lib/gsap'
 import { throttle } from '../lib/perf'
+import { BubbleSpring } from '../lib/bubbleSpring'
+import { shouldReduceMotion } from '../lib/motion'
 import ThemeToggle from './ThemeToggle'
+import AnimationsToggle from './AnimationsToggle'
 
 import ShareButton from './ShareButton'
 
@@ -13,45 +16,162 @@ const links = [
   { id: 'contact', label: 'Contact' },
 ]
 
+// Page order, top to bottom (must match the order of the sections in App.tsx).
+const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
+
+/**
+ * Transition style of the full-screen veil while the page glides to a section:
+ *  - 'blur'  : the original strong blur, used when moving to a neighbouring section (About ↔ Work ↔ Experience ↔ Contact)
+ *  - 'glass' : fallback for a skipped section on browsers without View Transitions: a touch of blur and a fade through
+ *              the page's own background colour (never white on the dark theme)
+ *  - 'gaussian': a far jump to or from the home screen (Hero): a smooth Gaussian blur fades in, the page cuts to the
+ *              destination while it is covered, and the blur fades away. Never a morph.
+ *
+ * When a section is skipped and the browser supports View Transitions, the page does NOT use the veil at all: the browser
+ * snapshots the current view, cuts to the destination and cross-dissolves the two real views (see MORPH_* below).
+ * The one exception is the home screen (Hero): a far jump to or from it never morphs and uses the 'gaussian' veil.
+ */
+type VeilMode = 'blur' | 'glass' | 'gaussian'
+
+// Fallback morph (jump that skips a section, no View Transitions): total time in seconds and the blur at its peak, in px
+const GLASS_MORPH_DURATION = 0.55
+const GLASS_MORPH_BLUR = 2.5
+
+// Far jump to or from the home screen (Hero): peak Gaussian blur in px and total time in seconds. Never a morph.
+const GAUSSIAN_DURATION = 0.55
+const GAUSSIAN_BLUR_DESKTOP = 12
+const GAUSSIAN_BLUR_MOBILE = 7
+
+// Real morph (View Transitions): the source view dissolves into the destination view.
+const MORPH_MS = 700
+const MORPH_BLUR_DESKTOP = 8
+const MORPH_BLUR_MOBILE = 0
+// Blur of the paired cards and headings at the moment they are most out of focus, in px
+const MORPH_PAIR_BLUR_DESKTOP = 12
+const MORPH_PAIR_BLUR_MOBILE = 7
+const canViewTransition = () => typeof (document as Document & { startViewTransition?: unknown }).startViewTransition === 'function'
+
 interface NavbarProps {
   isHidden?: boolean
 }
 
+const MORPH_CARD = '.glass'
+const MORPH_HEAD = 'h2'
+const MORPH_ANY = `${MORPH_CARD}, ${MORPH_HEAD}`
+// Pictures never morph: an element that is, or contains, one of these is left out (it just dissolves with the page)
+const MORPH_SKIP = 'img, picture, video, canvas, [data-no-morph]'
+const MORPH_CARDS_DESKTOP = 4
+const MORPH_CARDS_MOBILE = 2
+const setMorphName = (el: HTMLElement, name: string) => el.style.setProperty('view-transition-name', name)
+const clearMorphName = (el: HTMLElement) => el.style.removeProperty('view-transition-name')
+
+/**
+ * The biggest top-level elements of one kind (cards, or headings) that are on screen in a section: the elements that
+ * morph. The nth one of the section you leave is paired with the nth one of the section you land on, so each card flies
+ * and reshapes into its counterpart while the pages dissolve underneath, instead of two screenshots simply being laid
+ * over each other. Cards pair with cards and headings with headings, so nothing is stretched into a very different shape.
+ * Few, large elements only: every one is a separate layer, and phones have little room for layers.
+ * Anything that is or contains a picture is never picked (see MORPH_SKIP).
+ */
+function pickMorphElements(scope: HTMLElement | null, selector: string, max: number, needVisible: boolean): HTMLElement[] {
+  if (!scope) return []
+  const vh = window.innerHeight
+  return Array.from(scope.querySelectorAll<HTMLElement>(selector))
+    .filter((el) => {
+      if (el.parentElement?.closest(MORPH_ANY)) return false // only outermost elements
+      if (el.matches(MORPH_SKIP) || el.querySelector(MORPH_SKIP)) return false // pictures never morph
+      const r = el.getBoundingClientRect()
+      if (r.width < 80 || r.height < 40) return false
+      const shown = Math.min(r.bottom, vh) - Math.max(r.top, 0)
+      if (shown < Math.min(r.height, vh) * 0.6) return false
+      return !needVisible || Number(getComputedStyle(el).opacity) > 0.5
+    })
+    .sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight)
+    .slice(0, max)
+}
+
+/** The section that covers the middle of the screen right now */
+function sectionAtMiddle(): HTMLElement | null {
+  const mid = window.innerHeight / 2
+  for (const id of SECTION_ORDER) {
+    const el = document.getElementById(id)
+    if (!el) continue
+    const r = el.getBoundingClientRect()
+    if (r.top <= mid && r.bottom > mid) return el
+  }
+  return null
+}
+
+/**
+ * After the page has jumped straight to a section (no scrolling in between), the scroll animations of everything that is
+ * now behind you OR already on screen are finished at once, without being played: nobody should see the destination's
+ * entrance animations (cards lifting, chips popping, counters ticking) start AFTER the cut, which is what made the
+ * elements scatter and re-assemble when a morph ended. Scrubbed animations are only finished once they are fully passed;
+ * the others as soon as their start line has been crossed. Animations of sections still below the screen are left alone.
+ *
+ * `pending` must be taken with ScrollTrigger.getAll() BEFORE the jump: a `once` trigger removes itself from that list the
+ * moment it fires, and the jump itself fires them.
+ */
+function finishPassedTriggers(pending: ScrollTrigger[] = ScrollTrigger.getAll()) {
+  ScrollTrigger.update()
+  const y = window.scrollY
+  pending.forEach((st) => {
+    const anim = st.animation
+    if (!anim) return
+    const reached = st.vars.scrub ? st.end <= y : st.start <= y
+    if (reached && anim.progress() < 1) anim.progress(1, false)
+  })
+}
+
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
+// Gentler than cubic: used for the veils so they fade in and out without a visible start or stop
+const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2
 
 // Minimum and maximum scroll time in seconds.
-const MIN_DURATION = 0.8
-const MAX_DURATION = 1.8
+const MIN_DURATION = 0.45
+const MAX_DURATION = 0.8
 
 const NAV_REACH = 90
 const BORDER = 1.5
-const SNAP_AT = 0.92   // progress at which the neck lets go of the button
+
+// Liquid "mercury" motion of the Back to top button (tune here)
+const NECK_GAP = 7       // px of clear space between pill and button at which the liquid neck pinches off
+const NECK_FAT = 0.5     // how fat the neck is while pill and button still overlap
+const NECK_SOFT = 1.25   // how the neck thins while it stretches: higher = thick for longer, then thins faster at the end
+const CAP_PULL = 2       // px the pill's left end is drawn toward the button while the neck holds
+const CAP_K = 380        // stiffness of that pill end springing back when the neck lets go (damping ratio about 0.32)
+const CAP_C = 12.5
+const JELLY = 0.013      // how much the button stretches along its path per unit of speed
+const JELLY_K = 520      // squash and stretch spring (damping ratio about 0.34): a short, soft wobble after it stops
+const JELLY_C = 15.5
 
 interface NavShapeOpts {
   w: number
   h: number
-  p: number
-  bx: number
-  maxDist: number
-  outerR: number
-  outerBr: number
+  bx: number        // button centre x
+  outerR: number    // pill cap radius
+  outerBr: number   // button radius while the neck exists (a circle)
+  rx?: number       // button radii once it is free (squash and stretch). Default: outerBr
+  ry?: number
+  pull?: number     // px the pill's left end is drawn toward the button
   inset?: number
 }
 
 const f = (n: number) => Number(n.toFixed(2))
 
 /**
- * Builds the SVG path string for the nav pill and emerging Back to Home button.
+ * Builds the SVG path string for the nav pill and the Back to top button that pours out of it like a drop of mercury.
  * Coordinates are local to the `.nav-shape` container (which has left: -NAV_REACH).
- * Fully separated: pill + circle, sharp join when overlapping.
+ * While the two are close, one outline joins them with a smooth liquid neck (the classic metaball bridge). The neck
+ * is fat while they overlap, thins as they part and pinches to nothing at NECK_GAP, then it is pill + button.
+ * The neck only depends on where the two shapes are, so the same code gives the pour out AND the pull back in.
  */
 function navShapePath(opts: NavShapeOpts): string {
   const { w, h, bx, outerR, outerBr, inset = 0 } = opts
   const x0 = NAV_REACH
   const cy = h / 2
-  const cx = x0 + h / 2 // cap centre is x0 + h/2 for both
-  const dist = cx - bx
+  const cx = x0 + h / 2 - (opts.pull ?? 0) // cap centre
 
   const top = inset
   const bottom = Math.max(top, h - inset)
@@ -63,35 +183,67 @@ function navShapePath(opts: NavShapeOpts): string {
   const pillP = `M ${f(cx)} ${f(top)} L ${f(navRight)} ${f(top)} A ${f(R)} ${f(R)} 0 0 1 ${f(navRight)} ${f(bottom)} L ${f(cx)} ${f(bottom)} A ${f(R)} ${f(R)} 0 0 1 ${f(cx)} ${f(top)} Z`
 
   // State 1: Button still inside the left cap
-  const minDist = outerR - outerBr
-  if (dist <= minDist) {
+  const d = cx - bx
+  if (d <= outerR - outerBr || R <= 0 || Br <= 0) {
     return pillP
   }
 
-  // Freestanding button circle (clockwise)
-  const circleP = `M ${f(bx)} ${f(cy - Br)} A ${f(Br)} ${f(Br)} 0 0 1 ${f(bx)} ${f(cy + Br)} A ${f(Br)} ${f(Br)} 0 0 1 ${f(bx)} ${f(cy - Br)} Z`
+  // Freestanding button: a circle, or an ellipse while it squashes and stretches (clockwise)
+  const erx = Math.max(0, (opts.rx ?? outerBr) - inset)
+  const ery = Math.max(0, (opts.ry ?? outerBr) - inset)
+  const freeP =
+    `${pillP} M ${f(bx - erx)} ${f(cy)} A ${f(erx)} ${f(ery)} 0 1 1 ${f(bx + erx)} ${f(cy)} ` +
+    `A ${f(erx)} ${f(ery)} 0 1 1 ${f(bx - erx)} ${f(cy)} Z`
 
-  // Fully separated: pill + circle, no neck
-  if (dist >= R + Br) {
-    return `${pillP} ${circleP}`
-  }
+  // State 2: neck has pinched off (or is too thin to see): pill + button
+  const gap = d - outerR - outerBr
+  const s = gap > 0 ? gap / NECK_GAP : 0
+  const v = s >= 1 ? 0 : NECK_FAT * Math.pow(1 - s, NECK_SOFT) // 0 = no neck
+  if (v < 0.01) return freeP
 
-  // Overlapping: plain union of the cap circle and the button circle (sharp join, no liquid neck)
-  const a = (dist * dist + R * R - Br * Br) / (2 * dist)
-  const hh = Math.sqrt(Math.max(0, R * R - a * a))
-  const ix = cx - a
-  const large = ix > bx ? 1 : 0
+  // State 3: one outline, pill + liquid neck + button.
+  // Both circles lie on the same horizontal line; the neck leaves the cap at angle t1 and the button at angle t2.
+  const PI = Math.PI
+  // The angles come from the OUTER radii, so the inset outline (the border ring) follows the outer one at an even width
+  const overlap = d < outerR + outerBr
+  const u1 = overlap ? Math.acos(clamp((outerR * outerR + d * d - outerBr * outerBr) / (2 * outerR * d), -1, 1)) : 0
+  const u2 = overlap ? Math.acos(clamp((outerBr * outerBr + d * d - outerR * outerR) / (2 * outerBr * d), -1, 1)) : 0
+  const spread = Math.acos(clamp((outerR - outerBr) / d, -1, 1))
+  const t1 = u1 + (spread - u1) * v
+  const t2 = u2 + (PI - u2 - spread) * v
 
-  return (
+  const a1 = PI + t1 // cap, upper
+  const a2 = PI - t1 // cap, lower
+  const a3 = 2 * PI - t2 // button, upper
+  const a4 = t2 // button, lower
+  const p1x = cx + Math.cos(a1) * R, p1y = cy + Math.sin(a1) * R
+  const p2x = cx + Math.cos(a2) * R, p2y = cy + Math.sin(a2) * R
+  const p3x = bx + Math.cos(a3) * Br, p3y = cy + Math.sin(a3) * Br
+  const p4x = bx + Math.cos(a4) * Br, p4y = cy + Math.sin(a4) * Br
+
+  // Bezier handles: leave each circle along its tangent, shorter handles = thinner neck
+  const d2 = Math.min(v * 2.4, Math.hypot(p1x - p3x, p1y - p3y) / (R + Br)) * Math.min(1, (d * 2) / (outerR + outerBr))
+  const r1 = R * d2
+  const r2 = Br * d2
+  const HP = PI / 2
+  const h1x = p1x + Math.cos(a1 - HP) * r1, h1y = p1y + Math.sin(a1 - HP) * r1
+  const h2x = p2x + Math.cos(a2 + HP) * r1, h2y = p2y + Math.sin(a2 + HP) * r1
+  const h3x = p3x + Math.cos(a3 + HP) * r2, h3y = p3y + Math.sin(a3 + HP) * r2
+  const h4x = p4x + Math.cos(a4 - HP) * r2, h4y = p4y + Math.sin(a4 - HP) * r2
+
+  const far = t2 < HP ? 1 : 0 // the far side of the button is more than half its circle
+  const path =
     `M ${f(cx)} ${f(top)} ` +
     `L ${f(navRight)} ${f(top)} ` +
     `A ${f(R)} ${f(R)} 0 0 1 ${f(navRight)} ${f(bottom)} ` +
     `L ${f(cx)} ${f(bottom)} ` +
-    `A ${f(R)} ${f(R)} 0 0 1 ${f(ix)} ${f(cy + hh)} ` +
-    `A ${f(Br)} ${f(Br)} 0 ${large} 1 ${f(ix)} ${f(cy - hh)} ` +
+    `A ${f(R)} ${f(R)} 0 0 1 ${f(p2x)} ${f(p2y)} ` +
+    `C ${f(h2x)} ${f(h2y)} ${f(h4x)} ${f(h4y)} ${f(p4x)} ${f(p4y)} ` +
+    `A ${f(Br)} ${f(Br)} 0 ${far} 1 ${f(p3x)} ${f(p3y)} ` +
+    `C ${f(h3x)} ${f(h3y)} ${f(h1x)} ${f(h1y)} ${f(p1x)} ${f(p1y)} ` +
     `A ${f(R)} ${f(R)} 0 0 1 ${f(cx)} ${f(top)} ` +
     `Z`
-  )
+  return path.includes('NaN') ? freeP : path
 }
 
 /*
@@ -114,16 +266,97 @@ const NAV_FIX_CSS = `
 }
 .group\\/nav:hover .gemini-conic-stream { animation-duration: 14s; }
 .gemini-aura-ambient { filter: blur(16px); }
+
+/* Section morph (View Transitions): the old view and the new view are real snapshots of the page. The old one softens,
+   shrinks a hair and fades out while the new one starts slightly larger and out of focus, then focuses and settles into
+   place underneath it. Both share one ease-in-out curve, so the whole page (backgrounds included) is visibly half-way
+   between the two views in the middle of the morph, instead of staying on the old one until the very end. */
+@keyframes nav-morph-out {
+  from { opacity: 1; filter: blur(0px); transform: scale(1); }
+  to   { opacity: 0; filter: blur(var(--nav-morph-blur, 0px)); transform: scale(0.985); }
+}
+@keyframes nav-morph-in {
+  from { filter: blur(var(--nav-morph-blur, 0px)); transform: scale(1.02); }
+  to   { filter: blur(0px); transform: scale(1); }
+}
+/* The destination stays fully opaque the whole time and only the old view fades away over it: the same exact cross-dissolve,
+   but one moving layer instead of two blended ones (no blend mode), which is what keeps it smooth on phones. */
+html.nav-morph::view-transition-group(root) { animation-duration: var(--nav-morph-ms, 700ms); }
+html.nav-morph::view-transition-old(root),
+html.nav-morph::view-transition-new(root) {
+  animation-duration: var(--nav-morph-ms, 700ms);
+  animation-timing-function: cubic-bezier(0.45, 0, 0.3, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+  transform-origin: 50% 50%;
+}
+html.nav-morph::view-transition-old(root) { animation-name: nav-morph-out; z-index: 2; }
+html.nav-morph::view-transition-new(root) { animation-name: nav-morph-in; }
+/* The paired cards and headings: each one travels from its place to its counterpart's place and reshapes, crossfading */
+html.nav-morph::view-transition-group(*) {
+  animation-duration: var(--nav-morph-ms, 700ms);
+  animation-timing-function: cubic-bezier(0.5, 0, 0.35, 1);
+  animation-fill-mode: both;
+}
+html.nav-morph::view-transition-old(*),
+html.nav-morph::view-transition-new(*) { width: 100%; height: 100%; object-fit: fill; mix-blend-mode: normal; }
+/* A paired card is captured on its own, without the page behind it, so its backdrop blur has nothing to blur and would
+   paint as a pale, square-cornered plate. The blur is switched off on the paired cards for the length of the morph. */
+html.nav-morph [style*="view-transition-name: morph-"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* The pairs rack focus while they travel: the card you leave softens into a Gaussian blur as it fades, and the card you land on
+   starts out of focus and sharpens into place. The arriving card stays fully opaque (only the leaving one fades over it), so
+   there is still no blend mode and no see-through dip, and exactly one card is ever visible in each spot. */
+@keyframes nav-morph-pair-fade { from { opacity: 1; } to { opacity: 0; } }
+@keyframes nav-morph-pair-blur-out { from { filter: blur(0px); } to { filter: blur(var(--nav-morph-pair-blur, 0px)); } }
+@keyframes nav-morph-pair-blur-in { from { filter: blur(var(--nav-morph-pair-blur, 0px)); } to { filter: blur(0px); } }
+/* The leaving card blurs quickly (so the two sets of text never show as readable double exposure) while it fades on the ease-in curve.
+   The arriving card stays out of focus until the old one is mostly gone, then sharpens and settles softly. */
+html.nav-morph::view-transition-old(*) {
+  animation-name: nav-morph-pair-fade, nav-morph-pair-blur-out;
+  animation-timing-function: cubic-bezier(0.42, 0, 1, 1), cubic-bezier(0.2, 0.6, 0.4, 1);
+  z-index: 2;
+}
+html.nav-morph::view-transition-new(*) {
+  animation-name: nav-morph-pair-blur-in;
+  animation-timing-function: cubic-bezier(0.35, 0, 0.25, 1);
+}
+/* Phones only: the frosted backdrop blur of the cards is re-computed on every frame of the live destination view, which is the
+   most expensive thing in the morph. It is switched off for the length of the morph (about half a second). */
+html.nav-morph-lite section, html.nav-morph-lite section * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* Neighbouring glide: while the blur veil is strong (the middle of the glide, when the page moves fastest), the cards' own
+   frosted backdrop blur is switched off, so the GPU re-blurs the screen once per frame instead of once per card. It is
+   switched on and off only while the veil hides the change. */
+html.nav-glide-lite section, html.nav-glide-lite section * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* The floating navigation stays crisp and live: it is lifted out of the dissolve */
+html.nav-morph [data-vt="nav"] { view-transition-name: site-nav; }
+html.nav-morph [data-vt="bar"] { view-transition-name: site-bar; }
+html.nav-morph [data-vt="top"] { view-transition-name: site-top; }
+html.nav-morph::view-transition-group(site-nav),
+html.nav-morph::view-transition-group(site-bar),
+html.nav-morph::view-transition-group(site-top) { animation: none; }
+html.nav-morph::view-transition-old(site-nav),
+html.nav-morph::view-transition-old(site-bar),
+html.nav-morph::view-transition-old(site-top) { display: none; }
+html.nav-morph::view-transition-new(site-nav),
+html.nav-morph::view-transition-new(site-bar),
+html.nav-morph::view-transition-new(site-top) { animation: none; mix-blend-mode: normal; }
 `
 
-/** Floating glass pill navigation. Home transitions use a blur veil; section links morph the active indicator. */
+/**
+ * Floating glass pill navigation. The Home section uses a Gaussian blur transition; all other section
+ * changes use a content morph when View Transitions are available.
+ */
 export default function Navbar({ isHidden = false }: NavbarProps) {
   const lenis = useLenis()
   const entrance = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLDivElement>(null)
   const ulRef = useRef<HTMLUListElement>(null)
   const pill = useRef<HTMLSpanElement>(null)
+  // Spring physics of the highlight bubble (created on first use, once the pill element exists)
+  const bubbleRef = useRef<BubbleSpring | null>(null)
   const veil = useRef<HTMLDivElement>(null)
+  const morphNames = useRef<HTMLElement[]>([]) // elements currently carrying a view-transition-name
+  const morphToken = useRef(0) // identifies the latest glide so a superseded one never cleans up after the new one
   const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({})
   const pillVisible = useRef(false)
   const spyLocked = useRef(false)
@@ -234,7 +467,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   useGSAP(() => {
     const el = entrance.current
     if (!el) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (shouldReduceMotion()) {
       gsap.set(el, { y: 0, opacity: 1 })
       return
     }
@@ -262,12 +495,14 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const arrow = arrowIconRef.current
     if (!host || !body || !wrap || !btn) return
 
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reduced = shouldReduceMotion()
     const big = window.innerWidth >= 640
     const r = big ? 22 : 18
     const D = big ? 58 : 50 // final distance from the nav
 
-    const s = { p: 0, v: 0, target: 0 as 0 | 1 }
+    // p: how far the button has poured out (0 = inside the pill, 1 = resting place)
+    // b: how far the pill's left end is drawn toward the button, sg: squash and stretch of the button. Both are springs.
+    const s = { p: 0, v: 0, target: 0 as 0 | 1, b: 0, bv: 0, sg: 0, sv: 0 }
     let raf = 0
     let last = 0
     let interactive = false
@@ -278,6 +513,13 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     let navH = body.offsetHeight || 48
 
     const clipEls = host.querySelectorAll<HTMLElement>('[data-clip]')
+
+    // Clear space between pill and button at progress p (negative = they overlap), and whether the button is still hidden in the cap
+    const gapAt = (p: number, pull = 0) => {
+      const br = r * (0.6 + 0.4 * Math.min(p, 1.05))
+      const d = navH / 2 - r + D * p - pull // cap centre to button centre
+      return { gap: d - navH / 2 - br, hidden: d <= navH / 2 - br }
+    }
 
     const playGlow = () => {
       if (reduced) return
@@ -298,8 +540,14 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const p = s.p
       const scale = 0.6 + 0.4 * Math.min(p, 1.05)
 
+      // Squash and stretch: only once the neck has let go, so the shape never jumps at the pinch
+      const { gap } = gapAt(p, s.b)
+      const sg = clamp(s.sg, -0.08, 0.08) * clamp((gap - NECK_GAP) / 6, 0, 1)
+      const sx = 1 + sg
+      const sy = 1 / sx
+
       // Direct transform for button wrapper
-      wrap.style.transform = `translate3d(${-D * p}px, 0, 0) scale(${scale})`
+      wrap.style.transform = `translate3d(${-D * p}px, 0, 0) scale(${(scale * sx).toFixed(4)}, ${(scale * sy).toFixed(4)})`
       // Fade the whole button (background, ring, arrow) so it is fully invisible while hidden behind the nav
       const wrapOpacity = clamp((p - 0.15) / 0.45, 0, 1)
       wrap.style.opacity = wrapOpacity.toFixed(3)
@@ -314,16 +562,16 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
       // Geometry coordinates
       const bx = NAV_REACH + r - D * p
-      const maxDist = navH / 2 - r + D * SNAP_AT
       const outerR = navH / 2
       const outerBr = r * scale
 
       // Skip path rebuild when key hasn't changed
-      const clipKey = `${p.toFixed(4)}|${navW}|${navH}`
+      const clipKey = `${p.toFixed(4)}|${s.b.toFixed(3)}|${sg.toFixed(4)}|${navW}|${navH}`
       if (clipKey !== lastPathKey) {
         lastPathKey = clipKey
-        const outer = navShapePath({ w: navW, h: navH, p, bx, maxDist, outerR, outerBr, inset: 0 })
-        const inner = navShapePath({ w: navW, h: navH, p, bx, maxDist, outerR, outerBr, inset: BORDER })
+        const shape = { w: navW, h: navH, bx, outerR, outerBr, rx: outerBr * sx, ry: outerBr * sy, pull: s.b }
+        const outer = navShapePath({ ...shape, inset: 0 })
+        const inner = navShapePath({ ...shape, inset: BORDER })
         const outerVal = `path("${outer}")`
         const innerVal = `path("${inner}")`
         const ringVal = `path(evenodd, "${outer} ${inner}")`
@@ -352,15 +600,24 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 30)
       last = now
       const showing = s.target === 1
-      // emerge: k = 170, c = 2 * 0.78 * sqrt(170) (~2% overshoot)
-      // swallow: k = 210, c = 2 * sqrt(210) (critically damped absorption)
-      const k = showing ? 170 : 210
-      const c = showing ? 2 * 0.78 * Math.sqrt(170) : 2 * Math.sqrt(210)
+      // pour out: k = 150, damping ratio 0.7 (~5% overshoot, a soft settle)
+      // pull back in: k = 200, damping ratio 0.95 (almost critically damped, so it is absorbed without a bounce)
+      const k = showing ? 150 : 200
+      const c = 2 * (showing ? 0.7 : 0.95) * Math.sqrt(k)
+      // The pill's left end is drawn toward the button while the neck holds, and springs back when it lets go
+      const { gap, hidden } = gapAt(s.p)
+      const bTarget = !hidden && gap < NECK_GAP ? CAP_PULL * Math.pow(gap <= 0 ? 1 : 1 - gap / NECK_GAP, 0.35) : 0
       const steps = 6
       const h = dt / steps
       for (let i = 0; i < steps; i++) {
         s.v += (-k * (s.p - s.target) - c * s.v) * h
         s.p += s.v * h
+        s.bv += (-CAP_K * (s.b - bTarget) - CAP_C * s.bv) * h
+        s.b += s.bv * h
+        // the button stretches along its path while it moves fast and wobbles back to round once it stops
+        const stretch = clamp(Math.abs(s.v) * JELLY, 0, 0.07)
+        s.sv += (-JELLY_K * (s.sg - stretch) - JELLY_C * s.sv) * h
+        s.sg += s.sv * h
       }
       if (s.target === 0 && s.p < 0) {
         s.p = 0
@@ -368,9 +625,12 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       }
       render()
 
-      if (Math.abs(s.p - s.target) < 0.0004 && Math.abs(s.v) < 0.006) {
+      if (
+        Math.abs(s.p - s.target) < 0.0004 && Math.abs(s.v) < 0.006 &&
+        Math.abs(s.b) < 0.01 && Math.abs(s.bv) < 0.3 && Math.abs(s.sg) < 0.002 && Math.abs(s.sv) < 0.05
+      ) {
         s.p = s.target
-        s.v = 0
+        s.v = s.b = s.bv = s.sg = s.sv = 0
         render()
         host.classList.remove('is-moving')
         if (s.target === 1) playGlow()
@@ -385,7 +645,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       s.target = t
       if (reduced) {
         s.p = t
-        s.v = 0
+        s.v = s.b = s.bv = s.sg = s.sv = 0
         render()
         if (t === 1) playGlow()
         return
@@ -436,7 +696,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       const h = body.offsetHeight
       if (!w || !h) return
       // bx puts the (unused) button exactly on the left cap, so navShapePath returns a plain pill
-      const base = { w, h, p: 0, bx: NAV_REACH + h / 2, maxDist: 0, outerR: h / 2, outerBr: 0 }
+      const base = { w, h, bx: NAV_REACH + h / 2, outerR: h / 2, outerBr: 0 }
       const outer = navShapePath({ ...base, inset: 0 })
       const inner = navShapePath({ ...base, inset: BORDER })
       clipEls.forEach((el) => {
@@ -470,7 +730,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const btn = mobileBtn.current
     const ripple = mobileRipple.current
     const icon = btn.querySelector('svg')
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reduced = shouldReduceMotion()
 
     const tl = gsap.timeline({ paused: true })
 
@@ -541,8 +801,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     }, durationMs)
   }, [])
 
-    // Applies blur (and a dark tint in dark mode only) to the fixed backdrop veil during glides
-  const applyVeil = useCallback((progress: number, maxBlurPx: number) => {
+    // Applies the fixed backdrop veil during glides.
+    // 'blur' (neighbouring sections): blur, plus a dark tint in dark mode only.
+    // 'glass' (fallback when a section is skipped): a little blur and a fade through the page's own background colour.
+  const applyVeil = useCallback((progress: number, maxBlurPx: number, mode: VeilMode = 'blur') => {
     if (!veil.current) return
     const style = veil.current.style as CSSStyleDeclaration & { webkitBackdropFilter?: string }
     if (progress <= 0.001) {
@@ -552,28 +814,44 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       style.backdropFilter = 'none'
       if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = 'none'
       style.backgroundColor = 'transparent'
+      style.boxShadow = 'none'
       style.opacity = '0'
       return
     }
 
-    // 0.25px steps: fewer expensive full-screen blur updates, no visible difference
-    const blurPx = Math.round(progress * maxBlurPx * 4) / 4
+    // 0.1px steps: fine enough that the blur never visibly steps, still far fewer updates than every frame
+    const blurPx = Math.round(progress * maxBlurPx * 10) / 10
     const isLight = document.documentElement.getAttribute('data-theme') === 'light'
-    // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
-    const tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 30) / 100).toFixed(2)})`
-    const key = `${blurPx}|${tint}`
+
+    let filterVal: string
+    let tint: string
+    let sheen: string
+    if (mode === 'glass') {
+      const p = Math.round(progress * 100) / 100
+      // Covers the cut to the destination with the page's own background colour (near-black in dark mode, soft white
+      // only in light mode), so nothing ever glows white on the dark theme.
+      filterVal = `blur(${blurPx}px)`
+      tint = isLight ? `rgba(238, 242, 251, ${(p * 0.6).toFixed(3)})` : `rgba(5, 6, 13, ${(p * 0.6).toFixed(3)})`
+      sheen = 'none'
+    } else {
+      filterVal = `blur(${blurPx}px)`
+      // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
+      tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 10) / 100).toFixed(2)})`
+      sheen = 'none'
+    }
+    const key = `${mode}|${filterVal}|${tint}|${sheen}`
     if (lastVeil.current === key) return
     lastVeil.current = key
 
-    const filterVal = `blur(${blurPx}px)`
     document.documentElement.style.setProperty('--cursor-toggle-glide-blur', `${blurPx}px`)
     style.backdropFilter = filterVal
     if ('webkitBackdropFilter' in style) style.webkitBackdropFilter = filterVal
     style.backgroundColor = tint
+    style.boxShadow = sheen
     style.opacity = '1'
   }, [])
 
-  // Sliding glass indicator pill update
+  // Sliding glass bubble update: the BubbleSpring springs the highlight to the active link (no blur, no fixed-duration tween)
   const updatePillPosition = useCallback((animate = true) => {
     const currentActive = activeRef.current
     const pillEl = pill.current
@@ -597,35 +875,28 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const targetRect = targetEl.getBoundingClientRect()
     const ulRect = ulEl.getBoundingClientRect()
 
-    const left = targetRect.left - ulRect.left
-    const top = targetRect.top - ulRect.top
-    const width = targetRect.width
-    const height = targetRect.height
+    const rect = {
+      left: targetRect.left - ulRect.left,
+      top: targetRect.top - ulRect.top,
+      width: targetRect.width,
+      height: targetRect.height,
+    }
 
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!bubbleRef.current) bubbleRef.current = new BubbleSpring(pillEl)
+    const bubble = bubbleRef.current
+
+    const prefersReduced = shouldReduceMotion()
 
     if (!animate || prefersReduced) {
       pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: top,
-        width,
-        height,
-        opacity: 1,
-        filter: 'blur(0px)',
-      })
+      bubble.snap(rect)
+      gsap.set(pillEl, { opacity: 1 })
       return
     }
 
     if (!pillVisible.current) {
       pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: top,
-        width,
-        height,
-        filter: 'blur(0px)',
-      })
+      bubble.snap(rect)
       gsap.to(pillEl, {
         opacity: 1,
         duration: 0.25,
@@ -634,39 +905,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    gsap.killTweensOf(pillEl)
-    const tl = gsap.timeline()
-    tl.to(
-      pillEl,
-      {
-        x: left,
-        y: top,
-        width,
-        height,
-        opacity: 1,
-        duration: 0.42,
-        ease: 'power3.out',
-      },
-      0,
-    )
-    tl.to(
-      pillEl,
-      {
-        filter: 'blur(4px)',
-        duration: 0.18,
-        ease: 'power1.inOut',
-      },
-      0,
-    )
-    tl.to(
-      pillEl,
-      {
-        filter: 'blur(0px)',
-        duration: 0.24,
-        ease: 'power2.out',
-      },
-      0.18,
-    )
+    bubble.moveTo(rect)
   }, [])
 
   // Measure exact position of each section button relative to the nav container
@@ -705,7 +944,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   // Smooth transition to reduced-intensity default idle state
   const transitionToIdle = useCallback((duration = 1.0) => {
     gsap.killTweensOf(animState.current)
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const prefersReduced = shouldReduceMotion()
     if (prefersReduced) {
       animState.current.focusX = 50
       animState.current.radius = 240
@@ -733,7 +972,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
   // Smooth transition between buttons / sections with sudden gradual intensity increase in mid-flight returning to normal
   const animateGradientTransition = useCallback(
     (targetX: number, customDuration?: number) => {
-      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const prefersReduced = shouldReduceMotion()
       if (prefersReduced) {
         gsap.killTweensOf(animState.current)
         animState.current.focusX = targetX
@@ -909,8 +1148,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       if (lockTimer.current !== undefined) {
         window.clearTimeout(lockTimer.current)
       }
+      bubbleRef.current?.destroy()
       document.documentElement.removeAttribute('data-nav-highlight-dragging')
       document.documentElement.style.removeProperty('--cursor-toggle-glide-blur')
+      document.documentElement.classList.remove('nav-glide-lite')
       if (glideRef.current) {
         gsap.ticker.remove(glideRef.current)
         glideRef.current = null
@@ -987,6 +1228,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         gsap.ticker.remove(glideRef.current)
         glideRef.current = null
         applyVeil(0, 0)
+        document.documentElement.classList.remove('nav-glide-lite')
         document.documentElement.removeAttribute('data-nav-gliding')
         window.dispatchEvent(new CustomEvent('nav-glide-end'))
         unlockSpy()
@@ -1017,10 +1259,19 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const el = document.getElementById(id)
     if (!el) return
 
-    const isHomeTransition = id === 'top' || !activeRef.current || activeRef.current === 'top'
+    // Where we are leaving from (read BEFORE the highlight moves to the destination)
+    const fromIdx = SECTION_ORDER.indexOf(activeRef.current || 'top')
+    const toIdx = SECTION_ORDER.indexOf(id)
+
     const shown = id === 'top' ? '' : id
     pinnedRef.current = shown // the clicked section stays highlighted until the person scrolls
     setActive(shown)
+
+    // A new glide supersedes a running section morph
+    morphNames.current.forEach(clearMorphName)
+    morphNames.current = []
+    morphToken.current++
+    document.documentElement.classList.remove('nav-morph', 'nav-morph-lite', 'nav-glide-lite')
 
     // Stop any existing transition
     if (glideRef.current) {
@@ -1030,7 +1281,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     applyVeil(0, 0)
 
     // Reduced motion: immediate jump with no blur
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (shouldReduceMotion()) {
       if (lenis) {
         lenis.scrollTo(el, { immediate: true })
       } else {
@@ -1051,36 +1302,151 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const vh = window.innerHeight || 800
     const screenHops = distance / vh
 
-    // Far jumps get a longer scroll and a stronger blur. Short hops get less.
-    const duration = clamp(0.7 + screenHops * 0.20, MIN_DURATION, MAX_DURATION)
-    const maxBlur = isHomeTransition ? clamp(6 + screenHops * 3.5, 6, 18) : 0
+    // Keep the Home exception regardless of whether the target is adjacent or several sections away.
+    const farHome = fromIdx === 0 || toIdx === 0
+    const mode: VeilMode = farHome ? 'gaussian' : 'glass'
 
-    lockSpy((duration + 0.25) * 1000)
+    // Every non-home section change uses a true morph when supported: the page cuts to the destination and the
+    // browser dissolves both views, with paired cards and headings morphing into their counterparts.
+    if (!farHome && canViewTransition()) {
+      const root = document.documentElement
+      const token = ++morphToken.current
+      applyVeil(0, 0)
+      root.style.setProperty('--nav-morph-ms', `${MORPH_MS}ms`)
+      root.style.setProperty('--nav-morph-blur', `${window.innerWidth < 768 ? MORPH_BLUR_MOBILE : MORPH_BLUR_DESKTOP}px`)
+      root.style.setProperty('--nav-morph-pair-blur', `${window.innerWidth < 768 ? MORPH_PAIR_BLUR_MOBILE : MORPH_PAIR_BLUR_DESKTOP}px`)
+      root.classList.add('nav-morph')
+      if (window.innerWidth < 768) root.classList.add('nav-morph-lite')
+      lockSpy(MORPH_MS + 500)
 
-    const startTime = gsap.ticker.time
+      // Elements that morph: name the biggest cards and headings on screen now ...
+      const cardPairs = window.innerWidth < 768 ? MORPH_CARDS_MOBILE : MORPH_CARDS_DESKTOP
+      const here = sectionAtMiddle()
+      const fromCards = pickMorphElements(here, MORPH_CARD, cardPairs, true)
+      const fromHeads = pickMorphElements(here, MORPH_HEAD, 1, true)
+      fromCards.forEach((n, i) => setMorphName(n, `morph-c${i}`))
+      fromHeads.forEach((n, i) => setMorphName(n, `morph-h${i}`))
+      morphNames.current = [...fromCards, ...fromHeads]
+
+      const jump = (y: number) => {
+        if (lenis) lenis.scrollTo(y, { immediate: true })
+        else window.scrollTo(0, y)
+      }
+      // Runs while the old view is frozen in the snapshot: cut to the destination and land exactly on it
+      const land = async () => {
+        // Every scroll animation that exists now: taken BEFORE the jump, because the jump fires (and removes) the `once` ones
+        const pending = ScrollTrigger.getAll()
+        // The corner image of the destination section is put in place right now, so it is part of the new view
+        window.dispatchEvent(new CustomEvent('backdrop-sync', { detail: { id } }))
+        jump(targetY)
+        ScrollTrigger.update()
+        jump(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
+        // The destination is shown fully built: its entrance animations are finished, not started after the cut
+        finishPassedTriggers(pending)
+        // ... and, in the destination, give the same names to its biggest ones (names must be unique within a view)
+        morphNames.current.forEach(clearMorphName)
+        const toCards = pickMorphElements(el, MORPH_CARD, fromCards.length, false)
+        const toHeads = pickMorphElements(el, MORPH_HEAD, fromHeads.length, false)
+        toCards.forEach((n, i) => setMorphName(n, `morph-c${i}`))
+        toHeads.forEach((n, i) => setMorphName(n, `morph-h${i}`))
+        morphNames.current = [...toCards, ...toHeads]
+        // A short beat so React can finish painting the destination before the browser takes its picture
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 50))
+      }
+      const finish = () => {
+        if (token !== morphToken.current) return
+        morphNames.current.forEach(clearMorphName)
+        morphNames.current = []
+        root.classList.remove('nav-morph', 'nav-morph-lite')
+        root.removeAttribute('data-nav-gliding')
+        window.dispatchEvent(new CustomEvent('nav-glide-end', { detail: { id } }))
+        window.setTimeout(unlockSpy, 50)
+      }
+      try {
+        const vt = (document as Document & { startViewTransition: (cb: () => Promise<void>) => { finished: Promise<unknown> } })
+          .startViewTransition(land)
+        vt.finished.then(finish, finish)
+      } catch {
+        void land()
+        finish()
+      }
+      return
+    }
+
+    // Neighbouring hops: far jumps get a longer scroll and a stronger blur, short hops get less.
+    // Skipped section ('glass'): NO scrolling at all. The glass fades in, the page switches to the destination while it is
+    // covered, and the glass fades away: a morph instead of a translation. Fixed, short duration.
+    // Far jump to or from home ('gaussian'): the same cut under the veil, but with a smooth, strong Gaussian blur.
+    const duration =
+      mode === 'gaussian' ? GAUSSIAN_DURATION
+      : mode === 'glass' ? GLASS_MORPH_DURATION
+      : clamp(0.5 + screenHops * 0.14, MIN_DURATION, MAX_DURATION)
+    const maxBlur =
+      mode === 'gaussian' ? (window.innerWidth < 768 ? GAUSSIAN_BLUR_MOBILE : GAUSSIAN_BLUR_DESKTOP)
+      : mode === 'glass' ? GLASS_MORPH_BLUR
+      : clamp(1.5 + screenHops * 0.8, 2, 4.5)
+    const fade = Math.min(0.5, duration * 0.4) // fade in and out of the blur: a share of the glide, so short glides stay quick
+    let switched = false // glass / gaussian mode: has the page already cut to the destination?
+    let lite = false // blur mode: are the cards' own backdrop blurs switched off right now?
+    const setLite = (on: boolean) => {
+      if (on === lite) return
+      lite = on
+      document.documentElement.classList.toggle('nav-glide-lite', on)
+    }
+
+    lockSpy((duration + 0.3) * 1000)
+
     const startY = currentY
     const scrollTo = (y: number) => {
       if (lenis) lenis.scrollTo(y, { immediate: true })
       else window.scrollTo(0, y)
     }
 
+    // The glide's own clock. It starts on the first frame it runs (not at the click, when the page is busy starting the
+    // nav highlight) and a slow frame can only advance it by 1/30 s, so a hitch never makes the page skip ahead.
+    let elapsed = 0
+    let lastTick = -1
+
     // Runs on the GSAP ticker: the same clock that drives Lenis and ScrollTrigger, so scroll, triggers and blur stay in step
     const step = () => {
-      const elapsed = gsap.ticker.time - startTime
+      const now = gsap.ticker.time
+      if (lastTick < 0) lastTick = now
+      elapsed += Math.min(now - lastTick, 1 / 30)
+      lastTick = now
       const progress = clamp(elapsed / duration, 0, 1)
-      scrollTo(startY + (targetY - startY) * easeInOutCubic(progress))
 
-      if (isHomeTransition) {
-        // The blur fades in quickly (~0.35s) and fades out when the scroll lands.
-        const fadeIn = clamp(elapsed / 0.35, 0, 1)
-        const fadeOut = clamp((duration - elapsed) / 0.35, 0, 1)
-        applyVeil(easeInOutCubic(Math.min(fadeIn, fadeOut)), maxBlur)
+      if (mode === 'glass' || mode === 'gaussian') {
+        // Veil in (0 → 40%), hold while the page cuts to the destination (40 → 58%), veil out (58 → 100%)
+        if (!switched && progress >= 0.49) {
+          switched = true
+          const pending = ScrollTrigger.getAll() // before the jump: the jump fires (and removes) the `once` triggers
+          window.dispatchEvent(new CustomEvent('backdrop-sync', { detail: { id } }))
+          scrollTo(targetY)
+          finishPassedTriggers(pending)
+        }
+        const level =
+          progress < 0.4 ? easeInOutSine(progress / 0.4)
+          : progress < 0.58 ? 1
+          : easeInOutSine(1 - (progress - 0.58) / 0.42)
+        applyVeil(level, maxBlur, mode)
+      } else {
+        scrollTo(startY + (targetY - startY) * easeInOutCubic(progress))
+
+        // The blur fades in softly (~0.5s) and fades out when the scroll lands.
+        const fadeIn = clamp(elapsed / fade, 0, 1)
+        const fadeOut = clamp((duration - elapsed) / fade, 0, 1)
+        const level = easeInOutSine(Math.min(fadeIn, fadeOut))
+        applyVeil(level, maxBlur, mode)
+        // While the veil is strong the cards' own backdrop blur is off (the veil hides the change)
+        if (!lite && level > 0.5) setLite(true)
+        else if (lite && progress > 0.5 && level < 0.5) setLite(false)
       }
 
       if (progress >= 1) {
         gsap.ticker.remove(step)
         glideRef.current = null
         applyVeil(0, 0)
+        setLite(false)
         // Land exactly: the layout may have shifted a little while gliding (images, fonts, triggers)
         scrollTo(Math.max(0, window.scrollY + el.getBoundingClientRect().top))
         document.documentElement.removeAttribute('data-nav-gliding')
@@ -1144,9 +1510,8 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     const id = link?.getAttribute('href')?.slice(1)
     if (!link || !id || id !== activeRef.current) return
     const ulRect = ulRef.current?.getBoundingClientRect()
-    const pillRect = pill.current?.getBoundingClientRect()
-    const linkRect = link.getBoundingClientRect()
-    const startRect = pillRect && pillRect.width > 0 ? pillRect : linkRect
+    // Measured from the link, not the bubble: the bubble may still be mid-spring, but the link is where it comes to rest
+    const startRect = link.getBoundingClientRect()
 
     dragRef.current = {
       pointerId: e.pointerId,
@@ -1173,7 +1538,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       drag.dragging = true
       spyLocked.current = true
       document.documentElement.setAttribute('data-nav-highlight-dragging', 'true')
-      if (pill.current) gsap.killTweensOf(pill.current)
+      if (pill.current) {
+        gsap.killTweensOf(pill.current)
+        gsap.set(pill.current, { opacity: 1 })
+      }
       gsap.killTweensOf(animState.current)
       e.currentTarget.setPointerCapture(e.pointerId)
     }
@@ -1181,7 +1549,6 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     e.preventDefault()
     drag.pointerX = e.clientX
     const ulEl = ulRef.current
-    const pillEl = pill.current
     let nearestId = ''
     let nearestLink: HTMLAnchorElement | null = null
     let nearestDistance = Infinity
@@ -1198,39 +1565,17 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     }
     if (nearestId && nearestLink && nearestId !== drag.targetId) {
       drag.targetId = nearestId
+      // No tween: the bubble's two edges spring to the new width, so it grows or shrinks gradually while it is carried
       drag.pillWidth = nearestLink.getBoundingClientRect().width
-      if (pillEl) {
-        gsap.to(pillEl, {
-          width: drag.pillWidth,
-          duration: 0.26,
-          ease: 'power2.inOut',
-          overwrite: 'auto',
-          onUpdate: () => {
-            const currentUl = ulRef.current
-            if (!currentUl || !pill.current) return
-            const rect = currentUl.getBoundingClientRect()
-            const width = Number(gsap.getProperty(pill.current, 'width'))
-            const maxLeft = Math.max(0, rect.width - width)
-            const left = clamp(drag.pointerX - rect.left - drag.centerOffsetX - width / 2, 0, maxLeft)
-            gsap.set(pill.current, { x: left })
-          },
-        })
-      }
     }
 
-    if (ulEl && pillEl) {
+    const bubble = bubbleRef.current
+    if (ulEl && bubble) {
       const ulRect = ulEl.getBoundingClientRect()
-      const width = Number(gsap.getProperty(pillEl, 'width')) || drag.pillWidth
-      const maxLeft = Math.max(0, ulRect.width - width)
-      const left = clamp(e.clientX - ulRect.left - drag.centerOffsetX - width / 2, 0, maxLeft)
+      // Not clamped: past either end the bubble itself rubber-bands and contracts a little instead of stopping dead
+      const left = e.clientX - ulRect.left - drag.centerOffsetX - drag.pillWidth / 2
       pillVisible.current = true
-      gsap.set(pillEl, {
-        x: left,
-        y: drag.pillY,
-        height: drag.pillHeight,
-        opacity: 1,
-        filter: 'blur(0px)',
-      })
+      bubble.drag(left, drag.pillWidth, 0, Math.max(0, ulRect.width - drag.pillWidth), drag.pillY, drag.pillHeight)
     }
     followDragFocus(e.clientX)
   }
@@ -1371,6 +1716,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       {isMobile && (
         <div
           aria-hidden={!mobileShowTop}
+          data-vt="top"
           className={`pointer-events-none fixed inset-x-0 z-40 flex justify-center transition-opacity duration-300 ${isHidden ? 'opacity-0' : 'opacity-100'}`}
           style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }}
         >
@@ -1408,13 +1754,15 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       )}
 
       <div
+        data-vt="bar"
         className={`fixed inset-x-0 top-4 z-50 px-4 pt-[env(safe-area-inset-top)] md:hidden pointer-events-none transition-[opacity,translate] duration-300 ${
           isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
         }`}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center">
-          <div className="justify-self-start">
+          <div className="justify-self-start flex items-center gap-2">
             <ThemeToggle className="hdr-btn" />
+            <AnimationsToggle className="hdr-btn" />
           </div>
           <span className="font-display text-base font-semibold tracking-tight text-frost">
             Portfolio
@@ -1426,6 +1774,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       </div>
 
       <header
+        data-vt="nav"
         className={`fixed inset-x-0 top-4 z-50 px-4 md:px-8 lg:px-12 pt-[env(safe-area-inset-top)] pointer-events-none transition-[opacity,translate] duration-300 ${
           isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
         }`}
@@ -1434,9 +1783,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
           : undefined}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center md:grid-cols-[1fr_auto_1fr]">
-          {/* LEFT: theme */}
-          <div className="hidden md:flex justify-start">
+          {/* LEFT: theme + animations */}
+          <div className="hidden md:flex justify-start items-center gap-2">
             <ThemeToggle className="hdr-btn" />
+            <AnimationsToggle className="hdr-btn" />
           </div>
 
           {/* CENTRE: the nav pill */}
@@ -1534,11 +1884,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
                     <div aria-hidden="true" className="gemini-active-glow" />
 
                     <ul ref={ulRef} className="relative flex items-center gap-0.5 sm:gap-1">
-                      {/* Shared sliding and blurring glass pill indicator */}
+                      {/* Spring-physics glass bubble: the active-section highlight (moved by BubbleSpring, never blurred) */}
                       <span
                         ref={pill}
                         aria-hidden="true"
-                        className="absolute top-0 left-0 rounded-full bg-white/15 border border-white/20 shadow-[inset_0_1px_0_rgb(255_255_255/0.3)] pointer-events-none opacity-0 will-change-transform"
+                        className="absolute top-0 left-0 rounded-full bg-white/15 border border-white/20 shadow-[inset_0_1px_0_rgb(255_255_255/0.35),inset_0_-6px_10px_rgb(255_255_255/0.04),0_4px_14px_rgb(0_0_0/0.18)] pointer-events-none opacity-0 will-change-transform"
                       />
 
                       {links.map((l) => (

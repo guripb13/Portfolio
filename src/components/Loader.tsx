@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { gsap } from '../lib/gsap'
 import { resume } from '../data/resume'
-import { getProgress } from '../lib/siteLoad'
+import { canOpen, getProgress, photosReady, photosSettled } from '../lib/siteLoad'
 
 interface Props {
   onReady: () => void
@@ -9,19 +9,21 @@ interface Props {
 }
 
 /* ───────── Tweakable design constants ───────── */
+const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif'
 const CX = 100            // centre of the 200x200 drawing
-const R = 44              // progress ring radius
-const RING_W = 8          // ring thickness
+const R = 48              // progress ring radius
+const RING_W = 3          // ring thickness
 const FAR = 150           // distance the blobs start from (entry)
 const CORE = 8            // radius where matter is swallowed (exit)
-const ORBIT = 68          // radius the blobs flow around the glass disc
-const BREATHE = 0         // how far each blob drifts in/out while loading. 0 = steady circular orbit, so nothing swings toward or away from the centre (try 3-5 to bring the sway back)
-const BLOB_R = 7.5        // resting blob radius (circle state)
+const LENS = 64           // radius of the glass lens
+const ORBIT = 88          // radius the planets and tails revolve on: an invisible outer boundary (no line is drawn), hovering in the space well clear of the glass circle (radius 64)
+const BREATHE = 1.5       // how far each blob gently drifts in/out while loading, so it hovers in the space instead of sliding on a rail (0 = perfectly steady circle)
+const BLOB_R = 3.6        // resting blob radius (circle state)
 const ARC = 36            // arc length of a stretched capsule / of the slim line
 const TILT = 0            // max tilt of a capsule while loading, in degrees. 0 = the tail always trails straight behind along the orbit, never swings toward the centre
 const SPEED = 0.95        // orbit speed, radians per second
 const PHASE_SPREAD = 0.35 // small offset between blobs; keep low so all four morph together
-const FLOW_CAPSULES = true // false = blobs stay plain circles while loading (no capsule morph at all)
+const FLOW_CAPSULES = false // false = blobs stay plain circles while loading (no capsule morph at all)
 
 /* entry */
 const ENTRY_SECONDS = 1.3 // time for one blob to fly in from far away and settle into orbit
@@ -33,7 +35,7 @@ const FALL = 1.0       // total exit time of one blob (all three phases)
 const EXIT_STAGGER = 0.03 // delay between blobs
 const P_APPROACH = 0.35   // fraction of the exit spent coming near the circle and thinning to a line
 const P_HOLD_END = 0.65   // fraction where the dissolve starts (between the two: fast revolve as a line)
-const NEAR = R + RING_W / 2 + 5 // radius where the lines revolve: 5 units outside the blue ring's outer edge (= 53)
+const NEAR = LENS         // radius where the lines revolve: on the rim of the glass lens
 const SLIM_W = 1.5        // width (px) of the slim line (use 1–2)
 const SPIN_NEAR = 3.5     // how many times faster the lines revolve near the circle
 const SPIN_UP = 1.7       // angular-momentum exponent while falling: spin ~ (NEAR/radius)^SPIN_UP
@@ -50,34 +52,36 @@ const IS_LITE =
 
 /* gradient per blob: [head, body, tail] */
 const GRADS: Array<[string, string, string]> = [
-  ['#ff9a8b', '#c74e4e', '#7a2b6e'], // red   -> plum
-  ['#8fd3ff', '#4e7ec5', '#5b3fb0'], // blue  -> violet
-  ['#f0cfa0', '#c3996c', '#c9638f'], // tan   -> rose
-  ['#d5dae2', '#bbbdbf', '#5f8fd6'], // grey  -> sky
+  ['#c9d2fa', '#9aa8f0', '#7f8bd8'], // periwinkle
+  ['#c4d7f3', '#96b0e3', '#7b94c9'], // powder blue
+  ['#d8d3f2', '#b3aae3', '#948ac8'], // lavender
+  ['#d5ddeb', '#abb9d3', '#8796b8'], // slate
 ]
 
 /* ───────── One-piece ball: round front + body + pointed tail = ONE path, ONE gradient ─────────
    There is no separate circle and no separate tail layer any more, so nothing can overlap.
    The ball itself is the motion: the faster it moves, the longer its own tail gets. */
-const TAIL_TIME = 0.25    // seconds of travelled path the tail covers (the "shutter time"); longer = longer tail
-const TAIL_MAX_LEN = 40   // cap (viewBox units) so the fast exit spin never draws a full ring
-const TAIL_TAPER = 1.15   // shape of the point: 1 = straight cone, higher = sharper needle-like point
+const TAIL_TIME = 0.9     // seconds of travelled path the tail covers (the "shutter time"); longer = longer tail
+const TAIL_MAX_LEN = 62   // cap (viewBox units) so the fast exit spin never draws a full ring
+const TAIL_TAPER = 1.1    // shape of the point: 1 = straight cone, higher = sharper needle-like point
 const TAIL_V0 = 6         // speed (units/s) where the tail starts to grow...
-const TAIL_V1 = 70        // ...and where it is fully formed
-const TAIL_STEPS = IS_LITE ? 12 : 22 // points along the tail (more = smoother curve)
-const BODY_STEPS = IS_LITE ? 5 : 10  // points along the rounded body
+const TAIL_V1 = 40        // ...and where it is fully formed
+const TAIL_STEPS = IS_LITE ? 16 : 26 // points along the tail (more = smoother curve)
+const BODY_STEPS = IS_LITE ? 6 : 10  // points along the rounded body
 const DOTS = [{}, {}, {}, {}] // one per blob; colours live in GRADS
 const GRAD_STOPS = 11    // colour stops per ball; more = a smoother, more even colour change from front to tail tip
 const FADE_FROM = 0.25   // where along the ball (0 = front, 1 = tail tip) the tail starts to fade out
 
-/* progress pacing + status text */
-const PACE_MS = 2600               // the percentage never fills faster than this, so the entry animation and status words always get to play
-const PACE_MS_REDUCED = 900        // shorter wait when the visitor asked for reduced motion
+/* progress + status text */
 const MSG_MS = 800                 // how long each status word stays before the next one fades in
 const MESSAGES = ['Initializing', 'Loading', 'Touching up', 'Polishing'] // loops while loading (keep each under ~12 characters so it fits inside the circle)
 const EXIT_DELAY_MS = 380          // how long "Welcome" is held on screen before the exit animation starts
-const HARD_CAP_MS = 12000          // the loader can never stay forever
+const HARD_CAP_MS = 12000          // once the portraits have settled, nothing else can hold the loader longer than this
 const C = 2 * Math.PI * R
+
+/* glass lens: a light blur, so a planet's inner half reads as seen through glass without vanishing */
+const LENS_BLUR = 4                // px
+const GLOW_OPACITY = 0.16          // coloured light turning slowly behind the lens
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
@@ -124,6 +128,8 @@ export default function Loader({ onReady, onExited }: Props) {
   const arcRef = useRef<SVGCircleElement>(null)
   const statusRef = useRef<SVGTextElement>(null)
   const pctRef = useRef<SVGTextElement>(null)
+  const numRef = useRef<SVGTSpanElement>(null)
+  const glowRef = useRef<HTMLDivElement>(null)
   const srRef = useRef<HTMLSpanElement>(null) // screen-reader only: announces just "Loading" and "Welcome"
   const ringBoxRef = useRef<HTMLDivElement>(null)
   const gooBlurRef = useRef<SVGFEGaussianBlurElement>(null)
@@ -145,9 +151,9 @@ export default function Loader({ onReady, onExited }: Props) {
     let lastMsg = ''
     let lastPct = -1
     let exitTimer = 0
-    let shown = 0
+    let shown = getProgress() // starts at the real progress, never at a made-up 0
     let best = 0
-    let forceDone = false
+    let photosAt = 0
     const started = performance.now()
     const cleanups: Array<() => void> = []
 
@@ -241,7 +247,7 @@ export default function Loader({ onReady, onExited }: Props) {
         const vx = o.vr * Math.sin(o.th) + o.rho * o.wi * Math.cos(o.th)
         const vy = -o.vr * Math.cos(o.th) + o.rho * o.wi * Math.sin(o.th)
         const speed = Math.hypot(vx, vy)
-        const D = Math.min(TAIL_TIME * speed, TAIL_MAX_LEN) * smooth(clamp01((speed - TAIL_V0) / TAIL_V1))
+        const D = Math.min(speed * clamp(S.intro - i * STAGGER, 0, TAIL_TIME), TAIL_MAX_LEN, rho) * smooth(clamp01((speed - TAIL_V0) / TAIL_V1))
         const span = D + hw                                  // tail length incl. the round end when there is no tail yet
         const m = smooth(clamp01(D / (hw * 3 + 0.001)))      // 0 = round rear end, 1 = long pointed tail
 
@@ -316,8 +322,8 @@ export default function Loader({ onReady, onExited }: Props) {
         for (let idx = 0; idx < NP; idx++) {
           const nx = -ty[idx] * pw[idx]
           const ny = tx[idx] * pw[idx]
-          left.push(`${(px[idx] + nx).toFixed(1)} ${(py[idx] + ny).toFixed(1)}`)
-          right.push(`${(px[idx] - nx).toFixed(1)} ${(py[idx] - ny).toFixed(1)}`)
+          left.push(`${(px[idx] + nx).toFixed(2)} ${(py[idx] + ny).toFixed(2)}`)
+          right.push(`${(px[idx] - nx).toFixed(2)} ${(py[idx] - ny).toFixed(2)}`)
         }
         const front = left[0]
         const d =
@@ -370,8 +376,8 @@ export default function Loader({ onReady, onExited }: Props) {
         const s = lerp(sFlow, 1, approach)
 
         const breathe = Math.sin(T * 1.1 + i * 1.9)
-        // While loading the orbit radius stays constant, so the tails follow the circle and are never pulled inward.
-        // The inward pull only happens in the exit animation (at 100%), through `approach` and `fall` below.
+        // While loading the planets hover: a tiny, slow in/out drift around the orbit radius (BREATHE).
+        // The big inward pull only happens in the exit animation (at 100%), through `approach` and `fall` below.
         const orbitR = ORBIT + breathe * BREATHE * (1 - 0.6 * sFlow) * (1 - approach)
         let rho = lerp(FAR, orbitR, near)
         rho = lerp(rho, NEAR, approach)
@@ -383,9 +389,9 @@ export default function Loader({ onReady, onExited }: Props) {
           o.E += (phaseSpin * pull - 1) * S.speed * dt
         }
 
-        const th = A + o.E + (i * Math.PI) / 2 + Math.sin(T * 0.8 + i * 2) * 0.18 * (1 - approach) + swirl
+        const th = A + o.E + (i * Math.PI) / 2 + swirl
 
-        const r = BLOB_R * grow * (1 + 0.1 * breathe * (1 - approach))
+        const r = BLOB_R * grow
         const full = 2 * r * (1 - 0.18 * sFlow * (1 - approach))
         const melt = 1 - smooth(clamp01((q - P_HOLD_END) / ((1 - P_HOLD_END) * 0.85)))
         const h = Math.max(lerp(full, Math.min(SLIM_W, full), thin) * melt, 0)
@@ -465,6 +471,7 @@ export default function Loader({ onReady, onExited }: Props) {
         S.speed = 0
         step(0)
         gsap.set([trackRef.current, pctRef.current, statusRef.current, discRef.current], { opacity: 1 })
+        gsap.set(glowRef.current, { opacity: GLOW_OPACITY })
         return
       }
 
@@ -479,6 +486,7 @@ export default function Loader({ onReady, onExited }: Props) {
         .to(S, { stretch: 1, duration: 1.8, ease: 'power2.inOut' }, 1.5)
         .to(discRef.current, { opacity: 1, scale: 1, duration: 1.1, ease: 'power3.out' }, 0.3)
         .to([trackRef.current, pctRef.current], { opacity: 1, duration: 0.8, ease: 'power2.out' }, 0.2)
+        .to(glowRef.current, { opacity: GLOW_OPACITY, duration: 1.4, ease: 'power2.out' }, 0.3)
     }, curtainRef)
 
     const triggerExit = () => {
@@ -496,7 +504,7 @@ export default function Loader({ onReady, onExited }: Props) {
 
         const tl = gsap.timeline({ onComplete: () => exitedRef.current() })
         tl.to(S, { exit: FALL_TOTAL, duration: FALL_TOTAL, ease: 'none' }, 0)
-          .to(arcRef.current, { attr: { 'stroke-width': RING_W + 3 }, duration: 0.22, yoyo: true, repeat: 1, ease: 'power1.inOut' }, FALL_TOTAL * 0.82)
+          .to(arcRef.current, { attr: { 'stroke-width': RING_W + 1.5 }, duration: 0.22, yoyo: true, repeat: 1, ease: 'power1.inOut' }, FALL_TOTAL * 0.82)
           .to(discRef.current, { scale: IS_LITE ? 1.03 : 1.07, duration: 0.5, yoyo: true, repeat: 1, ease: 'power2.inOut' }, FALL_TOTAL * 0.75)
           .addLabel('out', FALL_TOTAL)
           .add(() => readyRef.current(), 'out')
@@ -509,22 +517,20 @@ export default function Loader({ onReady, onExited }: Props) {
       })
     }
 
-    const hardCap = window.setTimeout(() => { forceDone = true }, HARD_CAP_MS)
-
     const loop = (now: number) => {
       if (!alive) return
       const dt = Math.min((now - prevT) / 1000, 0.1)
       prevT = now
 
-      // REAL progress of the website (code, photos, fonts, layout). The ring never runs ahead of it,
-      // and it is also paced (never faster than PACE_MS) so a cached, instant load still looks smooth.
+      // REAL progress of the website (code, photos, fonts, layout): 1% loaded shows 1%, 20% shows 20%, 100% shows 100%.
+      // There is no timer and no pacing. The ring only eases the last few frames so a jump in the real value is not a hard step.
       const elapsed = now - started
-      const paced = Math.sin(clamp01(elapsed / (reduced ? PACE_MS_REDUCED : PACE_MS)) * (Math.PI / 2))
-      best = Math.max(best, forceDone ? 1 : getProgress())
-      const goal = Math.min(best, paced)
+      if (!photosAt && photosSettled()) photosAt = now
+      const timedOut = photosAt > 0 && now - photosAt > HARD_CAP_MS
+      best = Math.max(best, timedOut && photosReady() ? 1 : getProgress())
 
-      shown += (goal - shown) * (1 - Math.exp(-dt * 9))
-      if (goal >= 1 && 1 - shown < 0.003) shown = 1
+      shown += (best - shown) * (1 - Math.exp(-dt * 14))
+      if (Math.abs(best - shown) < 0.004) shown = best
 
       const arc = arcRef.current
       if (arc) {
@@ -535,7 +541,7 @@ export default function Loader({ onReady, onExited }: Props) {
       const pct = Math.round(shown * 100)
       if (pct !== lastPct) {
         lastPct = pct
-        if (pctRef.current) pctRef.current.textContent = `${pct}%`
+        if (numRef.current) numRef.current.textContent = String(pct)
         ringBoxRef.current?.setAttribute('aria-valuenow', String(pct))
       }
 
@@ -543,7 +549,9 @@ export default function Loader({ onReady, onExited }: Props) {
       else if (shown > 0.9) say('Almost there')
       else say(MESSAGES[Math.floor(elapsed / MSG_MS) % MESSAGES.length])
 
-      if (shown >= 1) {
+      // A portrait the server does not have must not trap the visitor: open the site without ever showing 100%
+      const openWithout = photosSettled() && !photosReady() && (canOpen() || timedOut)
+      if (shown >= 1 || openWithout) {
         exitTimer = window.setTimeout(() => { if (alive) triggerExit() }, EXIT_DELAY_MS)
         return
       }
@@ -555,7 +563,6 @@ export default function Loader({ onReady, onExited }: Props) {
       alive = false
       cancelAnimationFrame(raf)
       window.clearTimeout(exitTimer)
-      window.clearTimeout(hardCap)
       cleanups.forEach((fn) => fn())
       gsap.ticker.remove(tick)
       ctx.revert()
@@ -569,7 +576,7 @@ export default function Loader({ onReady, onExited }: Props) {
       aria-label="Loading portfolio"
       className="fixed inset-0 z-[200] grid place-items-center bg-void px-6 py-10 overflow-hidden pointer-events-auto will-change-[opacity] [min-height:100dvh]"
       style={{
-        backgroundImage: 'radial-gradient(circle 50vmax at 50% 50%, rgb(var(--accent) / .22), transparent 75%)',
+        backgroundImage: 'radial-gradient(circle 50vmax at 50% 50%, rgb(107 122 241 / .10), transparent 75%)',
         height: '100dvh',
         contain: 'layout paint',
         touchAction: 'none',
@@ -585,10 +592,25 @@ export default function Loader({ onReady, onExited }: Props) {
           aria-valuenow={0}
           className="relative w-[min(58vw,15rem)] aspect-square select-none"
         >
+          {/* coloured light behind the lens, so the glass has something to refract */}
+          <div
+            ref={glowRef}
+            aria-hidden="true"
+            className="absolute rounded-full animate-spin motion-reduce:animate-none"
+            style={{
+              zIndex: 0,
+              inset: '20%',
+              opacity: 0,
+              animationDuration: '7s',
+              filter: `blur(${IS_LITE ? 12 : 18}px)`,
+              background: 'conic-gradient(#8b9af5, #a9a1e6 24%, transparent 46%, #9db4ee 60%, transparent 74%, #8b9af5)',
+            }}
+          />
+
           <svg
             viewBox="0 0 200 200"
             className="absolute inset-0 w-full h-full overflow-visible"
-            style={{ zIndex: 1, transform: 'translateZ(0)' }}
+            style={{ zIndex: 0, transform: 'translateZ(0)' }}
             shapeRendering="geometricPrecision"
           >
             <defs>
@@ -626,22 +648,33 @@ export default function Loader({ onReady, onExited }: Props) {
             ref={discRef}
             className="absolute rounded-full will-change-transform"
             style={{
-              zIndex: 0,
-              inset: '21%',
+              zIndex: 1,
+              inset: `${(100 - LENS) / 2}%`,
               background:
-                'linear-gradient(145deg, rgba(255,255,255,.18) 0%, rgba(255,255,255,.05) 45%, rgba(255,255,255,.09) 100%)',
-              backdropFilter: IS_LITE ? 'blur(8px)' : 'blur(14px) saturate(170%)',
-              WebkitBackdropFilter: IS_LITE ? 'blur(8px)' : 'blur(14px) saturate(170%)',
+                'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%)',
+              backdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
+              WebkitBackdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               boxShadow:
-                'inset 0 -14px 26px rgba(0,0,0,.28), inset 0 0 22px rgba(255,255,255,.06), 0 14px 44px rgba(0,0,0,.5)',
+                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px rgba(107,122,241,.16), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 18px 34px -18px rgba(8,20,56,.28)',
             }}
-          />
+          >
+            {/* bevelled rim: bright top-left and bottom-right, faint between */}
+            <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full" aria-hidden="true">
+              <linearGradient id="ld-rim" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#fff" stopOpacity=".8" />
+                <stop offset=".35" stopColor="#8096c8" stopOpacity=".3" />
+                <stop offset=".65" stopColor="#8096c8" stopOpacity=".22" />
+                <stop offset="1" stopColor="#fff" stopOpacity=".6" />
+              </linearGradient>
+              <circle cx="50" cy="50" r="49.6" fill="none" stroke="url(#ld-rim)" strokeWidth=".7" />
+            </svg>
+          </div>
 
           <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 2 }}>
             <defs>
               <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" style={{ stopColor: 'var(--color-neon-soft, var(--color-neon))' }} />
-                <stop offset="100%" style={{ stopColor: 'var(--color-neon)' }} />
+                <stop offset="0%" stopColor="#8b9bf5" />
+                <stop offset="100%" stopColor="#6b7af1" />
               </linearGradient>
             </defs>
 
@@ -650,7 +683,7 @@ export default function Loader({ onReady, onExited }: Props) {
               cx={CX} cy={CX} r={R}
               fill="none"
               strokeWidth={RING_W}
-              style={{ stroke: 'rgba(255,255,255,.12)', opacity: 0 }}
+              style={{ stroke: 'rgba(128,150,200,.18)' }}
             />
 
             <circle
@@ -663,33 +696,34 @@ export default function Loader({ onReady, onExited }: Props) {
               strokeDasharray={C}
               strokeDashoffset={C}
               transform={`rotate(-90 ${CX} ${CX})`}
-              style={{ opacity: 0, filter: 'drop-shadow(0 0 6px rgb(var(--accent) / .65))' }}
+              style={{ opacity: 0, filter: 'drop-shadow(0 0 3px rgb(107 122 241 / .25))' }}
             />
 
             {/* Percentage in the middle of the ring */}
             <text
               ref={pctRef}
-              x={CX} y={CX - 6}
+              x={CX} y={CX + 3}
               textAnchor="middle"
-              dominantBaseline="central"
-              fontSize="23"
-              fontWeight="800"
-              style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: '"Bricolage Grotesque", sans-serif', fontVariantNumeric: 'tabular-nums' }}
+              fontSize="30"
+              fontWeight="700"
+              letterSpacing="-0.5"
+              style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: FONT, fontVariantNumeric: 'tabular-nums' }}
               aria-hidden="true"
             >
-              0%
+              <tspan ref={numRef}>0</tspan>
+              <tspan dx="1.5" fontSize="13" fontWeight="600">%</tspan>
             </text>
 
             {/* Looping status word under the percentage ("Initializing", "Touching up"... then "Welcome") */}
             <text
               ref={statusRef}
-              x={CX} y={CX + 15}
+              x={CX} y={CX + 17}
               textAnchor="middle"
               dominantBaseline="central"
-              fontSize="9"
-              fontWeight="500"
-              letterSpacing="0.4"
-              style={{ opacity: 0, fill: 'var(--color-mist)', fontFamily: '"Instrument Sans", sans-serif' }}
+              fontSize="8.5"
+              fontWeight="600"
+              letterSpacing="0.6"
+              style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: FONT }}
               aria-hidden="true"
             >
               Initializing
@@ -697,10 +731,13 @@ export default function Loader({ onReady, onExited }: Props) {
           </svg>
         </div>
 
-        {/* Name block. -mt-4 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
-        <div className="relative z-10 -mt-4 text-center">
-          <p className="text-[11px] sm:text-xs font-medium tracking-[0.22em] uppercase text-neon-soft">Presented by</p>
-          <h1 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-frost">{resume.name}</h1>
+        {/* Name block. -mt-2 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
+        <div className="relative z-10 -mt-2 text-center">
+          <p className="text-[10px] sm:text-[11px] font-bold tracking-[0.32em] uppercase" style={{ fontFamily: FONT, color: '#819af6' }}>Presented by</p>
+          <h1
+            className="mt-1 text-xl sm:text-2xl"
+            style={{ fontFamily: FONT, fontWeight: 900, color: 'var(--color-frost)' }}
+          >{resume.name}</h1>
           <span ref={srRef} role="status" className="sr-only">Loading the website</span>
         </div>
       </div>

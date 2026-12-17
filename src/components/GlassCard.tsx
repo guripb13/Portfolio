@@ -1,5 +1,6 @@
 import { useRef, type HTMLAttributes } from 'react'
 import { gsap } from '../lib/gsap'
+import { shouldReduceMotion } from '../lib/motion'
 
 interface Props extends HTMLAttributes<HTMLDivElement> {
   /** Adds a gentle 3D tilt that follows the pointer. */
@@ -23,7 +24,7 @@ export default function GlassCard({ tilt = false, smooth = false, className = ''
       const y = (e.clientY - r.top) / r.height
       el.style.setProperty('--gx', `${x * 100}%`)
       el.style.setProperty('--gy', `${y * 100}%`)
-      if (tilt && e.pointerType === 'mouse' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (tilt && e.pointerType === 'mouse' && !shouldReduceMotion()) {
         gsap.to(el, {
           rotationY: (x - 0.5) * 14,
           rotationX: -(y - 0.5) * 14,

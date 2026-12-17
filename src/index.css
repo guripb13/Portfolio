@@ -207,33 +207,27 @@ a *, button *, [role="button"] * {
     position: relative;
     isolation: isolate;
     background: rgb(255 255 255 / .05);
-    -webkit-backdrop-filter: blur(16px) saturate(180%);
-    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(220%) brightness(1.04);
+    backdrop-filter: blur(16px) saturate(220%) brightness(1.04);
     border: 1px solid rgb(255 255 255 / .15);
     border-radius: 1.5rem;
     box-shadow:
       0 8px 32px 0 rgb(0 0 0 / .37),
       inset 0 1px 0 rgb(255 255 255 / .3),                 /* top-edge light catch */
-      inset 0 -1px 0 rgb(255 255 255 / .05),
-      -16px -16px 56px -26px rgb(var(--accent) / .42);      /* glow bleeding out of the top-left corner */
+      inset 0 -1px 0 rgb(255 255 255 / .05);
     transition: box-shadow .5s var(--ease-out-expo);
   }
-  /* Top-left corner glow inside every glass surface */
-  .glass::before {
-    content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
-    background: var(--glow-tl);
-    opacity: .75; transition: opacity .5s var(--ease-out-expo);
-  }
-  /* Hover: the glow goes away (inside and outside). Moving off brings it back. */
+  /* No fixed corner highlight here any more: the extra saturate/brightness above is what lets
+     whatever ambient colour actually sits behind a card (the drifting glow in AmbientGlow.tsx)
+     tint it through the blur, so the light on the glass follows the real source in the page
+     instead of a painted-on gradient that never moves. */
   @media (hover: hover) {
     .glass:hover {
       box-shadow:
         0 8px 32px 0 rgb(0 0 0 / .37),
         inset 0 1px 0 rgb(255 255 255 / .3),
-        inset 0 -1px 0 rgb(255 255 255 / .05),
-        -16px -16px 56px -26px transparent;
+        inset 0 -1px 0 rgb(255 255 255 / .05);
     }
-    .glass:hover::before { opacity: 0; }
   }
   .glass-pill { border-radius: 999px; }
 
@@ -872,8 +866,7 @@ html[data-theme="light"] .glass {
   box-shadow:
     0 12px 36px 0 rgba(20, 45, 95, 0.08),
     inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 0 rgba(37, 99, 235, 0.04),
-    -16px -16px 56px -26px rgb(var(--accent) / 0.16);
+    inset 0 -1px 0 rgba(37, 99, 235, 0.04);
 }
 
 @media (hover: hover) {
@@ -883,8 +876,7 @@ html[data-theme="light"] .glass {
     box-shadow:
       0 16px 44px 0 rgba(20, 45, 95, 0.12),
       inset 0 1px 0 rgba(255, 255, 255, 1),
-      inset 0 -1px 0 rgba(37, 99, 235, 0.05),
-      -16px -16px 56px -26px transparent;
+      inset 0 -1px 0 rgba(37, 99, 235, 0.05);
   }
 }
 

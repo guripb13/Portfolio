@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { gsap, useGSAP } from '../lib/gsap'
 import { glideTo } from '../lib/navLock'
+import { getLite } from '../lib/liteMode'
 import { resume } from '../data/resume'
 import GlassCard from './GlassCard'
 import Words from './Words'
@@ -230,7 +231,7 @@ export default function About() {
           In phone landscape, Stat-6 sits in row 2 with Skills + Languages, so it reveals WITH them
           (its own position), never early with the row-1 stat. ── */
     const buildFlow = () => {
-      if (playedRef.current) { showFinal(); return }
+      if (playedRef.current || getLite()) { showFinal(); return }
       const sequence = getSequence()
       const cardStat4 = rootEl.querySelector<HTMLElement>('[data-step="stat-4"]')
       const isPhoneLandscape = window.matchMedia(LANDSCAPE_QUERY).matches
