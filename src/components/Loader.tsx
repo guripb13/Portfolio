@@ -83,15 +83,15 @@ const C = 2 * Math.PI * R
 const LENS_BLUR = 4                // px
 const GLOW_OPACITY = 0.18          // restrained ambient light behind the lens
 
-/* ring + circle colour: a single cool blue family matching the website.
-   At 0% it is almost neutral; at 100% it is visibly blue, but never saturated or rainbow-like. */
+/* Keep the website blue fixed; progress changes only its opacity, never its hue or saturation. */
 const paint = (el: HTMLElement | null, pct: number) => {
   if (!el) return
   const k = pct / 100
-  el.style.setProperty('--ld-h', (218 + 2 * k).toFixed(1))
-  el.style.setProperty('--ld-s', `${(18 + 52 * k).toFixed(1)}%`)
-  el.style.setProperty('--ld-l', `${(78 - 12 * k).toFixed(1)}%`)
-  el.style.setProperty('--ld-a', (0.035 + 0.24 * k).toFixed(3))
+  el.style.setProperty('--ld-h', '216')
+  el.style.setProperty('--ld-s', '100%')
+  el.style.setProperty('--ld-l', '62%')
+  el.style.setProperty('--ld-a', (0.035 + 0.16 * k).toFixed(3))
+  el.style.setProperty('--ld-nav-a', (0.025 + 0.22 * k).toFixed(3))
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
@@ -546,7 +546,7 @@ export default function Loader({ onReady, onExited }: Props) {
       const arc = arcRef.current
       if (arc) {
         arc.setAttribute('stroke-dashoffset', `${C * (1 - shown)}`)
-        arc.style.opacity = shown > 0.006 ? '1' : '0'
+        arc.style.opacity = shown > 0.006 ? String(0.24 + 0.76 * shown) : '0'
       }
 
       const pct = Math.round(shown * 100)
@@ -614,7 +614,7 @@ export default function Loader({ onReady, onExited }: Props) {
               opacity: 0,
               animationDuration: '7s',
               filter: `blur(${IS_LITE ? 12 : 18}px)`,
-              background: 'conic-gradient(hsl(var(--ld-h, 218) var(--ld-s, 18%) var(--ld-l, 78%) / var(--ld-a, .035)), hsl(calc(var(--ld-h, 218) + 8) var(--ld-s, 18%) var(--ld-l, 78%) / var(--ld-a, .035)) 28%, transparent 48%, hsl(calc(var(--ld-h, 218) - 8) var(--ld-s, 18%) var(--ld-l, 78%) / var(--ld-a, .035)) 68%, transparent 82%, hsl(var(--ld-h, 218) var(--ld-s, 18%) var(--ld-l, 78%) / var(--ld-a, .035)))',
+              background: 'conic-gradient(hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%) / var(--ld-a, .035)), hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%) / var(--ld-a, .035)) 28%, transparent 48%, hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%) / var(--ld-a, .035)) 68%, transparent 82%, hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%) / var(--ld-a, .035)))',
             }}
           />
 
@@ -662,11 +662,11 @@ export default function Loader({ onReady, onExited }: Props) {
               zIndex: 1,
               inset: `${(100 - LENS) / 2}%`,
               background:
-                'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%), hsl(var(--ld-h, 218) var(--ld-s, 18%) var(--ld-l, 78%) / var(--ld-a, .035))',
+                'linear-gradient(160deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.01) 62%, rgba(255,255,255,.09) 100%), hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%) / var(--ld-a, .035))',
               backdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               WebkitBackdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               boxShadow:
-                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px hsl(var(--ld-h, 218) var(--ld-s, 18%) var(--ld-l, 78%) / var(--ld-a, .035)), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 0 38px 4px hsl(var(--ld-h, 218) var(--ld-s, 18%) var(--ld-l, 78%) / calc(var(--ld-a, .035) * .75)), 0 18px 34px -18px rgba(8,20,56,.28)',
+                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%) / var(--ld-a, .035)), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 0 38px 4px hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%) / calc(var(--ld-a, .035) * .75)), 0 18px 34px -18px rgba(8,20,56,.28)',
             }}
           >
             {/* bevelled rim: bright top-left and bottom-right, faint between */}
@@ -684,8 +684,8 @@ export default function Loader({ onReady, onExited }: Props) {
           <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 2 }}>
             <defs>
               <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" style={{ stopColor: 'hsl(calc(var(--ld-h, 218) - 8) var(--ld-s, 18%) calc(var(--ld-l, 78%) + 3%))' }} />
-                <stop offset="100%" style={{ stopColor: 'hsl(calc(var(--ld-h, 218) + 4) var(--ld-s, 18%) var(--ld-l, 78%))' }} />
+                <stop offset="0%" style={{ stopColor: 'hsl(var(--ld-h, 216) var(--ld-s, 100%) calc(var(--ld-l, 62%) + 8%))' }} />
+                <stop offset="100%" style={{ stopColor: 'hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%))' }} />
               </linearGradient>
             </defs>
 
@@ -707,7 +707,7 @@ export default function Loader({ onReady, onExited }: Props) {
               strokeDasharray={C}
               strokeDashoffset={C}
               transform={`rotate(-90 ${CX} ${CX})`}
-              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px hsl(var(--ld-h, 218) var(--ld-s, 18%) var(--ld-l, 78%) / calc(var(--ld-a, .035) * 1.6)))' }}
+              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px hsl(var(--ld-h, 216) var(--ld-s, 100%) var(--ld-l, 62%) / calc(var(--ld-a, .035) * 1.6)))' }}
             />
 
             {/* Percentage in the middle of the ring */}
@@ -740,6 +740,19 @@ export default function Loader({ onReady, onExited }: Props) {
               Initializing
             </text>
           </svg>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute rounded-full"
+            style={{
+              zIndex: 3,
+              inset: '24.5%',
+              opacity: 'var(--ld-nav-a, .025)',
+              background:
+                'conic-gradient(from 280deg, transparent 0deg 4deg, #38bdf8 5deg, #4285f4 13deg, #7c3aed 21deg, #9b72cf 29deg, #ec4899 37deg, #f43f5e 45deg, #ff8a65 53deg, #fba94b 61deg, transparent 66deg 360deg)',
+              maskImage: 'radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px), #000 calc(100% - .5px), transparent 100%)',
+              WebkitMaskImage: 'radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px), #000 calc(100% - .5px), transparent 100%)',
+            }}
+          />
         </div>
 
         {/* Name block. -mt-2 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
