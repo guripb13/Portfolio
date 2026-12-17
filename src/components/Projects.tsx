@@ -4,7 +4,8 @@ import { captureCertificateFlipState, type CertificateFlipState } from '../lib/c
 import { resume } from '../data/resume'
 import ProjectArt from './ProjectArt'
 import { setHoveredProject } from '../lib/backdropStore'
-import { useReducedMotion } from '../lib/useMedia'
+import { useShouldReduceMotion } from '../lib/motion'
+import { getLite } from '../lib/liteMode'
 
 interface ProjectsProps {
   onOpenProject?: (index: number, flipState?: CertificateFlipState) => void
@@ -41,7 +42,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const total = projects.length + 1 // every certificate + the closing "view all" card
   const LAST = projects.length
   const MAX = total - 1
-  const reduced = useReducedMotion()
+  const reduced = useShouldReduceMotion()
 
   // React only needs to know WHICH card is in the centre. Every frame of the movement is written straight to the cards
   // (one spring, below), so fast flicks and grabbing a moving carousel never cause re-renders or jumps.
@@ -522,6 +523,7 @@ export default function Projects({ onOpenProject, syncActiveIndex }: ProjectsPro
   useGSAP(() => {
     const mm = gsap.matchMedia()
     mm.add('(prefers-reduced-motion: no-preference)', () => {
+      if (getLite()) return
       const trigger = { trigger: root.current, start: 'top 85%', once: true }
       gsap.fromTo('.work-stage', { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: 'power3.out', scrollTrigger: trigger, clearProps: 'transform,opacity' })
     })
