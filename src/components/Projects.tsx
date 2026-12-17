@@ -6,6 +6,7 @@ import ProjectArt from './ProjectArt'
 import { setHoveredProject } from '../lib/backdropStore'
 import { useShouldReduceMotion } from '../lib/motion'
 import { getLite } from '../lib/liteMode'
+import { useCertificateGate } from '../lib/siteLoad'
 
 interface ProjectsProps {
   onOpenProject?: (index: number, flipState?: CertificateFlipState) => void
@@ -43,6 +44,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const LAST = projects.length
   const MAX = total - 1
   const reduced = useShouldReduceMotion()
+  const released = useCertificateGate()
 
   // React only needs to know WHICH card is in the centre. Every frame of the movement is written straight to the cards
   // (one spring, below), so fast flicks and grabbing a moving carousel never cause re-renders or jumps.
@@ -170,11 +172,6 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
     const id = window.setTimeout(() => setHoveredProject(active < LAST ? active : null), 160)
     return () => window.clearTimeout(id)
   }, [active, LAST])
-
-  // Warm the cache so cards never flash while sliding
-  useEffect(() => {
-    projects.forEach((q) => { if (q.image) new Image().src = q.image })
-  }, [projects])
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowRight') { e.preventDefault(); step(1) }
@@ -355,7 +352,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
                     data-flip-id={`cert-${id}`}
                   >
                     {p!.image ? (
-                      <img src={p!.image} alt={`${p!.title} certificate`} draggable={false} className="absolute inset-0 h-full w-full object-cover object-center" />
+                      released(p!.image) && <img src={p!.image} alt={`${p!.title} certificate`} draggable={false} className="absolute inset-0 h-full w-full object-cover object-center" />
                     ) : (
                       <ProjectArt p={p!} />
                     )}

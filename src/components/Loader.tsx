@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { gsap } from '../lib/gsap'
 import { resume } from '../data/resume'
-import { getProgress } from '../lib/siteLoad'
+import { canOpen, getProgress, photosReady, photosSettled } from '../lib/siteLoad'
 
 interface Props {
   onReady: () => void
@@ -9,6 +9,7 @@ interface Props {
 }
 
 /* ───────── Tweakable design constants ───────── */
+const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif'
 const CX = 100            // centre of the 200x200 drawing
 const R = 48              // progress ring radius
 const RING_W = 3          // ring thickness
@@ -51,10 +52,10 @@ const IS_LITE =
 
 /* gradient per blob: [head, body, tail] */
 const GRADS: Array<[string, string, string]> = [
-  ['#ff9a8b', '#c74e4e', '#7a2b6e'], // red   -> plum
-  ['#8fd3ff', '#4e7ec5', '#5b3fb0'], // blue  -> violet
-  ['#f0cfa0', '#c3996c', '#c9638f'], // tan   -> rose
-  ['#d5dae2', '#bbbdbf', '#5f8fd6'], // grey  -> sky
+  ['#c9d2fa', '#9aa8f0', '#7f8bd8'], // periwinkle
+  ['#c4d7f3', '#96b0e3', '#7b94c9'], // powder blue
+  ['#d8d3f2', '#b3aae3', '#948ac8'], // lavender
+  ['#d5ddeb', '#abb9d3', '#8796b8'], // slate
 ]
 
 /* ───────── One-piece ball: round front + body + pointed tail = ONE path, ONE gradient ─────────
@@ -75,12 +76,12 @@ const FADE_FROM = 0.25   // where along the ball (0 = front, 1 = tail tip) the t
 const MSG_MS = 800                 // how long each status word stays before the next one fades in
 const MESSAGES = ['Initializing', 'Loading', 'Touching up', 'Polishing'] // loops while loading (keep each under ~12 characters so it fits inside the circle)
 const EXIT_DELAY_MS = 380          // how long "Welcome" is held on screen before the exit animation starts
-const HARD_CAP_MS = 12000          // the loader can never stay forever
+const HARD_CAP_MS = 12000          // once the portraits have settled, nothing else can hold the loader longer than this
 const C = 2 * Math.PI * R
 
 /* glass lens: a light blur, so a planet's inner half reads as seen through glass without vanishing */
 const LENS_BLUR = 4                // px
-const GLOW_OPACITY = 0.38          // coloured light turning slowly behind the lens
+const GLOW_OPACITY = 0.16          // coloured light turning slowly behind the lens
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi)
@@ -152,7 +153,7 @@ export default function Loader({ onReady, onExited }: Props) {
     let exitTimer = 0
     let shown = getProgress() // starts at the real progress, never at a made-up 0
     let best = 0
-    let forceDone = false
+    let photosAt = 0
     const started = performance.now()
     const cleanups: Array<() => void> = []
 
@@ -516,8 +517,6 @@ export default function Loader({ onReady, onExited }: Props) {
       })
     }
 
-    const hardCap = window.setTimeout(() => { forceDone = true }, HARD_CAP_MS)
-
     const loop = (now: number) => {
       if (!alive) return
       const dt = Math.min((now - prevT) / 1000, 0.1)
@@ -526,7 +525,9 @@ export default function Loader({ onReady, onExited }: Props) {
       // REAL progress of the website (code, photos, fonts, layout): 1% loaded shows 1%, 20% shows 20%, 100% shows 100%.
       // There is no timer and no pacing. The ring only eases the last few frames so a jump in the real value is not a hard step.
       const elapsed = now - started
-      best = Math.max(best, forceDone ? 1 : getProgress())
+      if (!photosAt && photosSettled()) photosAt = now
+      const timedOut = photosAt > 0 && now - photosAt > HARD_CAP_MS
+      best = Math.max(best, timedOut && photosReady() ? 1 : getProgress())
 
       shown += (best - shown) * (1 - Math.exp(-dt * 14))
       if (Math.abs(best - shown) < 0.004) shown = best
@@ -548,7 +549,9 @@ export default function Loader({ onReady, onExited }: Props) {
       else if (shown > 0.9) say('Almost there')
       else say(MESSAGES[Math.floor(elapsed / MSG_MS) % MESSAGES.length])
 
-      if (shown >= 1) {
+      // A portrait the server does not have must not trap the visitor: open the site without ever showing 100%
+      const openWithout = photosSettled() && !photosReady() && (canOpen() || timedOut)
+      if (shown >= 1 || openWithout) {
         exitTimer = window.setTimeout(() => { if (alive) triggerExit() }, EXIT_DELAY_MS)
         return
       }
@@ -560,7 +563,6 @@ export default function Loader({ onReady, onExited }: Props) {
       alive = false
       cancelAnimationFrame(raf)
       window.clearTimeout(exitTimer)
-      window.clearTimeout(hardCap)
       cleanups.forEach((fn) => fn())
       gsap.ticker.remove(tick)
       ctx.revert()
@@ -574,7 +576,7 @@ export default function Loader({ onReady, onExited }: Props) {
       aria-label="Loading portfolio"
       className="fixed inset-0 z-[200] grid place-items-center bg-void px-6 py-10 overflow-hidden pointer-events-auto will-change-[opacity] [min-height:100dvh]"
       style={{
-        backgroundImage: 'radial-gradient(circle 50vmax at 50% 50%, rgb(var(--accent) / .22), transparent 75%)',
+        backgroundImage: 'radial-gradient(circle 50vmax at 50% 50%, rgb(107 122 241 / .10), transparent 75%)',
         height: '100dvh',
         contain: 'layout paint',
         touchAction: 'none',
@@ -601,7 +603,7 @@ export default function Loader({ onReady, onExited }: Props) {
               opacity: 0,
               animationDuration: '7s',
               filter: `blur(${IS_LITE ? 12 : 18}px)`,
-              background: 'conic-gradient(#3d8bff, #5b3fb0 24%, transparent 46%, #c9638f 60%, transparent 74%, #3d8bff)',
+              background: 'conic-gradient(#8b9af5, #a9a1e6 24%, transparent 46%, #9db4ee 60%, transparent 74%, #8b9af5)',
             }}
           />
 
@@ -653,7 +655,7 @@ export default function Loader({ onReady, onExited }: Props) {
               backdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               WebkitBackdropFilter: `blur(${LENS_BLUR}px) saturate(180%)`,
               boxShadow:
-                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px rgba(61,139,255,.35), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 18px 34px -18px rgba(8,20,56,.55)',
+                'inset 0 1px 1px rgba(255,255,255,.4), inset 0 -14px 22px -10px rgba(107,122,241,.16), inset 0 12px 22px -12px rgba(255,255,255,.18), 0 18px 34px -18px rgba(8,20,56,.28)',
             }}
           >
             {/* bevelled rim: bright top-left and bottom-right, faint between */}
@@ -671,55 +673,9 @@ export default function Loader({ onReady, onExited }: Props) {
           <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full overflow-visible" style={{ zIndex: 2 }}>
             <defs>
               <linearGradient id="ld-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" style={{ stopColor: 'var(--color-neon-soft, var(--color-neon))' }} />
-                <stop offset="100%" style={{ stopColor: 'var(--color-neon)' }} />
+                <stop offset="0%" stopColor="#8b9bf5" />
+                <stop offset="100%" stopColor="#6b7af1" />
               </linearGradient>
-              <linearGradient id="ld-txt" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" style={{ stopColor: 'var(--color-frost)' }} />
-                <stop offset=".55" style={{ stopColor: 'var(--color-frost)', stopOpacity: 0.88 }} />
-                <stop offset="1" style={{ stopColor: 'var(--color-neon-soft, var(--color-neon))' }} />
-              </linearGradient>
-              {/* 3D: a stack of offset copies makes a solid edge, plus a soft shadow under it */}
-              <filter id="ld-3d" x="-20%" y="-30%" width="140%" height="190%" colorInterpolationFilters="sRGB">
-                <feOffset in="SourceAlpha" dy="0.6" result="a1" />
-                <feOffset in="SourceAlpha" dy="1.2" result="a2" />
-                <feOffset in="SourceAlpha" dy="1.8" result="a3" />
-                <feFlood floodColor="#4f86e6" result="f1" />
-                <feFlood floodColor="#2f5cb4" result="f2" />
-                <feFlood floodColor="#1d3c80" result="f3" />
-                <feComposite in="f1" in2="a1" operator="in" result="e1" />
-                <feComposite in="f2" in2="a2" operator="in" result="e2" />
-                <feComposite in="f3" in2="a3" operator="in" result="e3" />
-                <feGaussianBlur in="a3" stdDeviation="1.4" result="b" />
-                <feOffset in="b" dy="2.6" result="bo" />
-                <feFlood floodColor="#050a1c" floodOpacity=".3" result="fs" />
-                <feComposite in="fs" in2="bo" operator="in" result="sh" />
-                <feMerge>
-                  <feMergeNode in="sh" />
-                  <feMergeNode in="e3" />
-                  <feMergeNode in="e2" />
-                  <feMergeNode in="e1" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-              <filter id="ld-3d-s" x="-20%" y="-40%" width="140%" height="220%" colorInterpolationFilters="sRGB">
-                <feOffset in="SourceAlpha" dy="0.35" result="a1" />
-                <feOffset in="SourceAlpha" dy="0.7" result="a2" />
-                <feFlood floodColor="#3d6fc9" result="f1" />
-                <feFlood floodColor="#1d3c80" result="f2" />
-                <feComposite in="f1" in2="a1" operator="in" result="e1" />
-                <feComposite in="f2" in2="a2" operator="in" result="e2" />
-                <feGaussianBlur in="a2" stdDeviation="0.8" result="b" />
-                <feOffset in="b" dy="1.6" result="bo" />
-                <feFlood floodColor="#050a1c" floodOpacity=".4" result="fs" />
-                <feComposite in="fs" in2="bo" operator="in" result="sh" />
-                <feMerge>
-                  <feMergeNode in="sh" />
-                  <feMergeNode in="e2" />
-                  <feMergeNode in="e1" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
             </defs>
 
             <circle
@@ -740,7 +696,7 @@ export default function Loader({ onReady, onExited }: Props) {
               strokeDasharray={C}
               strokeDashoffset={C}
               transform={`rotate(-90 ${CX} ${CX})`}
-              style={{ opacity: 0, filter: 'drop-shadow(0 0 4px rgb(var(--accent) / .7))' }}
+              style={{ opacity: 0, filter: 'drop-shadow(0 0 3px rgb(107 122 241 / .25))' }}
             />
 
             {/* Percentage in the middle of the ring */}
@@ -749,14 +705,13 @@ export default function Loader({ onReady, onExited }: Props) {
               x={CX} y={CX + 3}
               textAnchor="middle"
               fontSize="30"
-              fontWeight="800"
+              fontWeight="700"
               letterSpacing="-0.5"
-              filter="url(#ld-3d)"
-              style={{ opacity: 0, fill: 'url(#ld-txt)', fontFamily: '"Bricolage Grotesque", sans-serif', fontVariantNumeric: 'tabular-nums' }}
+              style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: FONT, fontVariantNumeric: 'tabular-nums' }}
               aria-hidden="true"
             >
               <tspan ref={numRef}>0</tspan>
-              <tspan dx="1.5" fontSize="13" fontWeight="800">%</tspan>
+              <tspan dx="1.5" fontSize="13" fontWeight="600">%</tspan>
             </text>
 
             {/* Looping status word under the percentage ("Initializing", "Touching up"... then "Welcome") */}
@@ -766,10 +721,9 @@ export default function Loader({ onReady, onExited }: Props) {
               textAnchor="middle"
               dominantBaseline="central"
               fontSize="8.5"
-              fontWeight="700"
-              letterSpacing="0.4"
-              filter="url(#ld-3d-s)"
-              style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: '"Instrument Sans", sans-serif' }}
+              fontWeight="600"
+              letterSpacing="0.6"
+              style={{ opacity: 0, fill: 'var(--color-frost)', fontFamily: FONT }}
               aria-hidden="true"
             >
               Initializing
@@ -779,17 +733,10 @@ export default function Loader({ onReady, onExited }: Props) {
 
         {/* Name block. -mt-2 pulls it close to the circle; relative z-10 keeps it above the orbiting balls. */}
         <div className="relative z-10 -mt-2 text-center">
-          <p className="text-[10px] sm:text-[11px] font-bold tracking-[0.32em] uppercase text-neon-soft" style={{ textShadow: '0 1px 0 rgb(30 60 140 / .75), 0 2px 0 rgb(20 40 100 / .6), 0 4px 8px rgb(5 10 28 / .35)' }}>Presented by</p>
+          <p className="text-[10px] sm:text-[11px] font-bold tracking-[0.32em] uppercase" style={{ fontFamily: FONT, color: '#819af6' }}>Presented by</p>
           <h1
-            className="mt-1 font-display text-xl sm:text-2xl"
-            style={{
-              fontWeight: 800,
-              color: 'transparent',
-              backgroundImage: 'linear-gradient(180deg, var(--color-frost) 0%, var(--color-frost) 45%, var(--color-neon-soft, var(--color-neon)) 100%)',
-              WebkitBackgroundClip: 'text',
-              backgroundClip: 'text',
-              filter: 'drop-shadow(0 1px 0 #5b8fe8) drop-shadow(0 2px 0 #2f5cb4) drop-shadow(0 5px 5px rgb(5 10 28 / .32))',
-            }}
+            className="mt-1 text-xl sm:text-2xl"
+            style={{ fontFamily: FONT, fontWeight: 900, color: 'var(--color-frost)' }}
           >{resume.name}</h1>
           <span ref={srRef} role="status" className="sr-only">Loading the website</span>
         </div>

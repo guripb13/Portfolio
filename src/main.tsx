@@ -6,7 +6,7 @@ import './liquid-glass.css'
 import './mobile-top.css'
 import Loader from './components/Loader'
 import { resume } from './data/resume'
-import { getProgress, startSiteLoad } from './lib/siteLoad'
+import { canOpen, startSiteLoad } from './lib/siteLoad'
 
 /*
  * LOADING FLOW
@@ -30,14 +30,11 @@ document.addEventListener('dragstart', (e) => {
   if (t && t.closest && t.closest('a, button, [role="button"], img')) e.preventDefault()
 })
 
-/* Every image that must be fully downloaded and verified before the ring may reach 100% */
-const REQUIRED_ASSETS = [
-  resume.photo,
-  resume.aboutPhoto,
-  ...resume.projects.map((p) => p.image ?? ''),
-]
+/* Image priority: the portraits hold the ring below 100% until they are downloaded; certificates load afterwards, in display order */
+const PHOTOS = [resume.photo, resume.aboutPhoto]
+const CERTIFICATES = resume.projects.map((p) => p.image ?? '')
 
-const appPromise = startSiteLoad(() => import('./App'), REQUIRED_ASSETS)
+const appPromise = startSiteLoad(() => import('./App'), PHOTOS, CERTIFICATES)
 const App = lazy(() => appPromise)
 
 function Root() {
@@ -47,7 +44,7 @@ function Root() {
   /* Watch the real progress: ready in time -> open the site directly; still loading after LOADER_AFTER_MS -> show the loader (it then shows the real percentage) */
   useEffect(() => {
     const id = window.setInterval(() => {
-      if (getProgress() >= 1) {
+      if (canOpen()) {
         window.clearInterval(id)
         window.__bootDone?.()
         setIsAppLoaded(true)
