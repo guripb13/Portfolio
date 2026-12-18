@@ -17,8 +17,14 @@
        buttons keep their accent as a light wash and rim; the label is white in dark mode and deep blue in light mode.
      - Left solid on purpose: the certificate tiles, because they are images.
 
+   Buttons are CLEAR glass, boxes are FROSTED glass
+     - Buttons (--lg-btn-blur 10px, near-zero fill): you can still see shapes and colour behind them. The look comes
+       from the lens edge (a bright rim plus a soft inner edge glow with a clear centre), not from a grey wash. A soft
+       dark halo behind each label keeps the text readable over a busy backdrop.
+     - Content boxes keep the wide blur (--tg-box-blur 26px) so their text stays easy to read.
+
    One knob if a label ever needs more support over a very busy photo: raise the alpha of --tg-fill,
-   --tg-box-fill or --lg-nav-tint below.
+   --tg-box-fill or --lg-nav-tint below, or raise --lg-btn-blur.
 
    Same rules as liquid-glass.css: every backdrop-filter is written "-webkit-backdrop-filter" FIRST, and nothing here
    sets a transform on [data-magnetic] elements.
@@ -31,29 +37,32 @@
   --lg-nav-blur: 28px;
   --lg-nav-sat: 150%;
   --lg-nav-bright: 1;
-  --lg-btn-blur: 20px;
-  --lg-btn-sat: 150%;
+  /* buttons: a light blur, so they read as clear glass and not as a frosted slab */
+  --lg-btn-blur: 10px;
+  --lg-btn-sat: 170%;
 
   /* near-clear bodies */
   --lg-nav-tint: rgb(255 255 255 / .05);
-  --lg-ghost-tint: rgb(255 255 255 / .04);
+  --lg-ghost-tint: rgb(255 255 255 / .02);
   --lg-icon-tint: rgb(12 18 38 / .2);
 
-  /* ghost + header buttons */
-  --tg-fill: rgb(255 255 255 / .04);
-  --tg-fill-hover: rgb(255 255 255 / .09);
-  --tg-border: rgb(255 255 255 / .24);
-  --tg-border-hover: rgb(255 255 255 / .42);
-  --tg-text: 0 1px 8px rgb(0 0 0 / .4);
+  /* ghost + header buttons: almost no fill, the glass is the lens edge */
+  --tg-fill: rgb(255 255 255 / .015);
+  --tg-fill-hover: rgb(255 255 255 / .06);
+  --tg-border: rgb(255 255 255 / .2);
+  --tg-border-hover: rgb(255 255 255 / .4);
+  --tg-text: 0 1px 2px rgb(0 0 0 / .55), 0 0 10px rgb(0 0 0 / .35);
   --tg-sh:
     0 8px 24px -14px rgb(0 0 0 / .5),
-    inset 0 1px 0 rgb(255 255 255 / .34),
-    inset 0 0 0 1px rgb(255 255 255 / .04);
+    inset 0 1px 1px rgb(255 255 255 / .5),
+    inset 0 -1px 1px rgb(255 255 255 / .16),
+    inset 0 0 14px -6px rgb(255 255 255 / .3);
   --tg-sh-h:
     0 12px 28px -12px rgb(0 0 0 / .55),
     0 0 18px -8px rgb(var(--accent) / .4),
-    inset 0 1px 0 rgb(255 255 255 / .5),
-    inset 0 0 0 1px rgb(255 255 255 / .08);
+    inset 0 1px 1px rgb(255 255 255 / .65),
+    inset 0 -1px 1px rgb(255 255 255 / .24),
+    inset 0 0 16px -6px rgb(255 255 255 / .4);
   --tg-sh-a:
     0 3px 8px -4px rgb(0 0 0 / .5),
     inset 0 2px 6px rgb(0 0 0 / .26),
@@ -65,20 +74,22 @@
   --tg-box-sat: 140%;
 
   /* primary (accent) buttons */
-  --tg-p-fill: rgb(var(--accent) / .2);
-  --tg-p-fill-hover: rgb(var(--accent) / .32);
-  --tg-p-border: rgb(var(--accent) / .55);
+  --tg-p-fill: rgb(var(--accent) / .12);
+  --tg-p-fill-hover: rgb(var(--accent) / .22);
+  --tg-p-border: rgb(var(--accent) / .5);
   --tg-p-border-hover: rgb(var(--accent) / .85);
   --tg-p-ink: #fff;
   --tg-p-sh:
     0 10px 28px -14px rgb(var(--accent) / .6),
-    inset 0 1px 0 rgb(255 255 255 / .4),
-    inset 0 0 0 1px rgb(255 255 255 / .05);
+    inset 0 1px 1px rgb(255 255 255 / .5),
+    inset 0 -1px 1px rgb(255 255 255 / .14),
+    inset 0 0 14px -6px rgb(255 255 255 / .3);
   --tg-p-sh-h:
     0 14px 32px -12px rgb(var(--accent) / .8),
     0 0 22px -6px rgb(var(--accent) / .5),
-    inset 0 1px 0 rgb(255 255 255 / .55),
-    inset 0 0 0 1px rgb(255 255 255 / .08);
+    inset 0 1px 1px rgb(255 255 255 / .65),
+    inset 0 -1px 1px rgb(255 255 255 / .22),
+    inset 0 0 16px -6px rgb(255 255 255 / .4);
   --tg-p-sh-a:
     0 4px 12px -6px rgb(var(--accent) / .6),
     inset 0 2px 6px rgb(0 20 80 / .35),
@@ -88,10 +99,10 @@
   --tg-panel-fill: rgb(255 255 255 / .06);
   --tg-panel-cap: rgb(255 255 255 / .1);
   --tg-panel-blur: 30px;
-  --tg-chip-fill: rgb(255 255 255 / .05);
-  --tg-chip-fill-hover: rgb(255 255 255 / .1);
+  --tg-chip-fill: rgb(255 255 255 / .03);
+  --tg-chip-fill-hover: rgb(255 255 255 / .08);
   --tg-chip-border: rgb(255 255 255 / .2);
-  --tg-chip-edge: inset 0 1px 0 rgb(255 255 255 / .28);
+  --tg-chip-edge: inset 0 1px 1px rgb(255 255 255 / .4), inset 0 0 10px -5px rgb(255 255 255 / .25);
 }
 
 html[data-theme="light"] {
@@ -99,23 +110,25 @@ html[data-theme="light"] {
   --lg-nav-bright: 1;
 
   --lg-nav-tint: rgb(255 255 255 / .22);
-  --lg-ghost-tint: rgb(255 255 255 / .2);
+  --lg-ghost-tint: rgb(255 255 255 / .12);
   --lg-icon-tint: rgb(255 255 255 / .38);
 
-  --tg-fill: rgb(255 255 255 / .22);
-  --tg-fill-hover: rgb(255 255 255 / .4);
+  --tg-fill: rgb(255 255 255 / .12);
+  --tg-fill-hover: rgb(255 255 255 / .3);
   --tg-border: rgb(37 99 235 / .24);
   --tg-border-hover: rgb(37 99 235 / .42);
   --tg-text: 0 1px 0 rgb(255 255 255 / .6);
   --tg-sh:
     0 8px 22px -12px rgb(20 45 95 / .28),
-    inset 0 1px 0 rgb(255 255 255 / .9),
-    inset 0 0 0 1px rgb(255 255 255 / .3);
+    inset 0 1px 1px rgb(255 255 255 / .95),
+    inset 0 -1px 1px rgb(255 255 255 / .5),
+    inset 0 0 14px -6px rgb(255 255 255 / .7);
   --tg-sh-h:
     0 12px 26px -10px rgb(20 45 95 / .34),
     0 0 18px -8px rgb(59 130 246 / .35),
-    inset 0 1px 0 rgb(255 255 255 / 1),
-    inset 0 0 0 1px rgb(255 255 255 / .5);
+    inset 0 1px 1px rgb(255 255 255 / 1),
+    inset 0 -1px 1px rgb(255 255 255 / .6),
+    inset 0 0 16px -6px rgb(255 255 255 / .85);
   --tg-sh-a:
     0 2px 6px -3px rgb(20 45 95 / .3),
     inset 0 2px 6px rgb(20 45 95 / .18),
@@ -123,20 +136,22 @@ html[data-theme="light"] {
 
   --tg-box-fill: rgb(255 255 255 / .22);
 
-  --tg-p-fill: rgb(37 99 235 / .14);
-  --tg-p-fill-hover: rgb(37 99 235 / .24);
+  --tg-p-fill: rgb(37 99 235 / .1);
+  --tg-p-fill-hover: rgb(37 99 235 / .2);
   --tg-p-border: rgb(37 99 235 / .42);
   --tg-p-border-hover: rgb(37 99 235 / .65);
   --tg-p-ink: #1e40af;
   --tg-p-sh:
     0 10px 26px -12px rgb(29 101 236 / .45),
-    inset 0 1px 0 rgb(255 255 255 / .9),
-    inset 0 0 0 1px rgb(255 255 255 / .3);
+    inset 0 1px 1px rgb(255 255 255 / .95),
+    inset 0 -1px 1px rgb(255 255 255 / .45),
+    inset 0 0 14px -6px rgb(255 255 255 / .7);
   --tg-p-sh-h:
     0 14px 30px -10px rgb(29 101 236 / .55),
     0 0 20px -6px rgb(59 130 246 / .4),
-    inset 0 1px 0 rgb(255 255 255 / 1),
-    inset 0 0 0 1px rgb(255 255 255 / .5);
+    inset 0 1px 1px rgb(255 255 255 / 1),
+    inset 0 -1px 1px rgb(255 255 255 / .55),
+    inset 0 0 16px -6px rgb(255 255 255 / .85);
   --tg-p-sh-a:
     0 3px 8px -4px rgb(29 101 236 / .45),
     inset 0 2px 6px rgb(20 45 95 / .2),
@@ -144,10 +159,10 @@ html[data-theme="light"] {
 
   --tg-panel-fill: rgb(255 255 255 / .4);
   --tg-panel-cap: rgb(255 255 255 / .6);
-  --tg-chip-fill: rgb(255 255 255 / .3);
-  --tg-chip-fill-hover: rgb(255 255 255 / .5);
+  --tg-chip-fill: rgb(255 255 255 / .2);
+  --tg-chip-fill-hover: rgb(255 255 255 / .42);
   --tg-chip-border: rgb(37 99 235 / .22);
-  --tg-chip-edge: inset 0 1px 0 rgb(255 255 255 / .9);
+  --tg-chip-edge: inset 0 1px 1px rgb(255 255 255 / .95), inset 0 0 10px -5px rgb(255 255 255 / .7);
 }
 
 /* Lite mode keeps its cheaper blur from liquid-glass.css (html.lite-mode wins over :root) */
@@ -406,7 +421,19 @@ html[data-theme="light"] .glass.glass-pill {
 }
 
 
-/* ───────── 11 · Fallbacks ─────────
+/* ───────── 11 · No milky wash on hover or focus ─────────
+   liquid-glass.css paints a flat white-to-clear layer under the light sweep (::after, shown on hover and keyboard
+   focus). On a clear button that layer greys the whole face, so only the moving sweep is kept. The sweep is one
+   layer now; liquid-glass.css's two-value background-position still works, the second value is simply unused. */
+.btn::after,
+button[aria-label="Back to top"]:not(.top-btn)::after,
+button.cert-arrow::after {
+  background:
+    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .22) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat;
+}
+
+
+/* ───────── 12 · Fallbacks ─────────
    No backdrop-filter, or the person asked for less transparency: there is nothing to blur with, so the bodies
    become dense again and the labels stay readable. */
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
