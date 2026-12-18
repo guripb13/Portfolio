@@ -10,6 +10,8 @@ import { MercuryMotion } from './mercuryMotion'
 import { MORPH_CARD, MORPH_HEAD, MORPH_CARDS_DESKTOP, MORPH_CARDS_MOBILE, setMorphName, clearMorphName, pickMorphElements, sectionAtMiddle, finishPassedTriggers } from './morphPick'
 import HeaderControls from './HeaderControls'
 import AnimationsToggle from './AnimationsToggle'
+import CursorSettings from './CursorSettings'
+import MorphToggle from './MorphToggle'
 
 import ShareButton from './ShareButton'
 
@@ -51,6 +53,10 @@ const canViewTransition = () => typeof (document as Document & { startViewTransi
 
 interface NavbarProps {
   isHidden?: boolean
+  /** Is the custom cursor on? (its switch lives in the Options list) */
+  customCursorEnabled?: boolean
+  /** Turns the custom cursor on / off */
+  onCustomCursorToggle?: () => void
 }
 
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
@@ -66,7 +72,7 @@ const MAX_DURATION = 0.8
  * Floating glass pill navigation. Home and every other section use the same lightweight content
  * dissolve/morph when View Transitions are available.
  */
-export default function Navbar({ isHidden = false }: NavbarProps) {
+export default function Navbar({ isHidden = false, customCursorEnabled = true, onCustomCursorToggle }: NavbarProps) {
   const lenis = useLenis()
   const entrance = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLDivElement>(null)
@@ -1325,10 +1331,12 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
           : undefined}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center md:grid-cols-[1fr_auto_1fr]">
-          {/* LEFT: one collapsed button. Left half = Theme, right half = Options (opens a list DOWNWARD: Animations, and any button added later) */}
+          {/* LEFT: one collapsed button. Left half = Theme, right half = Options (opens a list DOWNWARD: Animations, Cursor, Morph, and any button added later) */}
           <div className="hidden md:flex justify-start">
             <HeaderControls>
               <AnimationsToggle className="hdr-btn" />
+              <CursorSettings className="hdr-btn" enabled={customCursorEnabled} onToggle={onCustomCursorToggle} />
+              <MorphToggle className="hdr-btn" />
             </HeaderControls>
           </div>
 
