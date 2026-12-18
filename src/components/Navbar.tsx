@@ -1588,12 +1588,16 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
               >
                 {/* Layer 1: Atmospheric living aura wrapping around the nav with Gemini signature multi-color rainbow gradient */}
                 <div aria-hidden="true" className="gemini-aura-ambient">
-                  <div className="gemini-conic-stream" />
+                  <div className="gemini-aura-ring">
+                    <div className="gemini-conic-stream" />
+                  </div>
                 </div>
 
                 {/* Layer 2: Shimmer neon halo around the perimeter border */}
                 <div aria-hidden="true" className="gemini-aura-shimmer">
-                  <div className="gemini-conic-stream" />
+                  <div className="gemini-aura-ring">
+                    <div className="gemini-conic-stream" />
+                  </div>
                 </div>
 
                 <div ref={shapeRef} aria-hidden="true" className="nav-shape" style={{ ['--nav-reach' as string]: `${NAV_REACH}px` }}>

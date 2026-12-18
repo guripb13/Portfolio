@@ -5,7 +5,7 @@
  *  2. Hovering the nav changed animation-duration, which makes a running animation JUMP. The speed-up is now
  *     done in Navbar.tsx through playbackRate, which is eased and never jumps.
  *  3. gemini-aura-pulse animated filter: blur() on a large layer, forever. That is the most expensive thing on the page
- *     to animate. The blur is now fixed and only opacity + scale breathe (the look is the same).
+ *     to animate. The blur is now fixed on the border-only ring while only opacity + scale breathe.
  */
 export const NAV_FIX_CSS = `
 @keyframes gemini-spin {
@@ -17,7 +17,7 @@ export const NAV_FIX_CSS = `
   50% { opacity: .88; transform: scale(1.035); }
 }
 .group\\/nav:hover .gemini-conic-stream { animation-duration: 14s; }
-.gemini-aura-ambient { filter: blur(16px); }
+.gemini-aura-ambient .gemini-aura-ring { filter: blur(16px); }
 
 /* Section morph (View Transitions): the old view and the new view are real snapshots of the page. The old one softens,
    shrinks a hair and fades out while the new one starts slightly larger and out of focus, then focuses and settles into
