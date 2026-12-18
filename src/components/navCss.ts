@@ -58,19 +58,30 @@ html.nav-morph [style*="view-transition-name: morph-"] { backdrop-filter: none !
 /* The pairs rack focus while they travel: the card you leave softens as it fades, and the card you land on
    starts slightly out of focus and sharpens into place. The arriving card stays fully opaque (only the leaving one fades over it), so
    there is still no blend mode and no see-through dip, and exactly one card is ever visible in each spot. */
-@keyframes nav-morph-pair-fade { from { opacity: 1; } to { opacity: 0; } }
-@keyframes nav-morph-pair-blur-out { from { filter: blur(0px); } to { filter: blur(var(--nav-morph-pair-blur, 0px)); } }
-@keyframes nav-morph-pair-blur-in { from { filter: blur(var(--nav-morph-pair-blur, 0px)); } to { filter: blur(0px); } }
-/* The leaving card blurs quickly (so the two sets of text never show as readable double exposure) while it fades on the ease-in curve.
-   The arriving card stays out of focus until the old one is mostly gone, then sharpens and settles softly. */
+/* Each card still travels and reshapes over the whole morph, but what is INSIDE it changes only in the middle of that journey:
+   the leaving content holds until 30% of the move is done, softens and fades out between 30% and 70%, and is gone by 70%, while the
+   arriving content sharpens into focus over the same stretch. The arriving card stays fully opaque (only the leaving one fades
+   over it), so there is still no blend mode and no see-through dip, and exactly one card is ever visible in each spot. */
+@keyframes nav-morph-pair-fade {
+  0%, 30% { opacity: 1; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  70%, 100% { opacity: 0; }
+}
+@keyframes nav-morph-pair-blur-out {
+  0%, 30% { filter: blur(0px); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  70%, 100% { filter: blur(var(--nav-morph-pair-blur, 0px)); }
+}
+@keyframes nav-morph-pair-blur-in {
+  0%, 30% { filter: blur(var(--nav-morph-pair-blur, 0px)); animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  70%, 100% { filter: blur(0px); }
+}
 html.nav-morph::view-transition-old(*) {
   animation-name: nav-morph-pair-fade, nav-morph-pair-blur-out;
-  animation-timing-function: cubic-bezier(0.42, 0, 1, 1), cubic-bezier(0.2, 0.6, 0.4, 1);
+  animation-timing-function: linear, linear;
   z-index: 2;
 }
 html.nav-morph::view-transition-new(*) {
   animation-name: nav-morph-pair-blur-in;
-  animation-timing-function: cubic-bezier(0.35, 0, 0.25, 1);
+  animation-timing-function: linear;
 }
 /* Phones only: the frosted backdrop blur of the cards is re-computed on every frame of the live destination view, which is the
    most expensive thing in the morph. It is switched off for the length of the morph (about half a second). */
