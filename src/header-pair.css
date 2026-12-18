@@ -103,26 +103,36 @@ html .hcx-tray .hcx-item > .hdr-btn:focus-visible { border-radius: var(--hp-ri);
 html .hcx-tray .hcx-item:last-child > .hdr-btn,
 html .hcx-tray .hcx-item:last-child > .hdr-btn:focus-visible { border-radius: var(--hp-ri) var(--hp-ri) var(--hp-full) var(--hp-full); }
 
-/* Opening: dissolve in (blur -> sharp) while sliding down out of the button, one row after the other. Closing: the reverse. */
+/* Opening: slide down out of the button while it fades in, one row after the other. Closing: the reverse.
+ *
+ * This used to also animate `filter: blur(8px) -> none` on .hcx-item itself (a "dissolve in", blur -> sharp). That
+ * broke the glass of every row: each row's button (AnimationsToggle / CursorSettings / MorphToggle) has its own
+ * backdrop-filter, and CSS gives ANY element with a filter value other than `none` a new backdrop root - for as
+ * long as that value is anything but exactly `none`, including every blurred value the transition passes through.
+ * While `.hcx-item` was transitioning, its button's backdrop-filter could only see `.hcx-item`'s own (otherwise
+ * empty) box, not the real page behind it, so the glass rendered as fully see-through for the whole animation and
+ * then snapped - jerked - to its normal blurred look the instant the filter transition finished and hit exactly
+ * `none`. (The same bug, with the same fix of dropping the filter, already hit the nav pill: see nav-glass.css.)
+ * Opacity + transform give the same slide-and-fade reveal without ever touching `filter`, so the buttons' own glass
+ * keeps seeing the live page throughout. */
 .hcx-item {
-  opacity: 0; transform: translateY(-.9rem) scale(.9); transform-origin: top center; filter: blur(8px); visibility: hidden;
+  opacity: 0; transform: translateY(-.9rem) scale(.9); transform-origin: top center; visibility: hidden;
   transition:
-    opacity .24s ease var(--hcx-out, 0ms),
+    opacity .3s ease var(--hcx-out, 0ms),
     transform .32s cubic-bezier(.5, 0, .9, .4) var(--hcx-out, 0ms),
-    filter .24s ease var(--hcx-out, 0ms),
     visibility 0s linear calc(.32s + var(--hcx-out, 0ms));
 }
 .hcx-tray[data-open="true"] .hcx-item {
-  opacity: 1; transform: none; filter: none; visibility: visible;
+  opacity: 1; transform: none; visibility: visible;
   transition:
-    opacity .4s ease var(--hcx-in, 0ms),
+    opacity .45s ease var(--hcx-in, 0ms),
     transform .7s cubic-bezier(.16, 1, .3, 1) var(--hcx-in, 0ms),
-    filter .5s ease var(--hcx-in, 0ms),
     visibility 0s linear var(--hcx-in, 0ms);
 }
 .hcx-tray[data-open="true"] .hcx-item > .hdr-btn { pointer-events: auto; }
 
-/* the icon slot of the Options half: sliders and fold-back arrow swap places */
+/* the icon slot of the Options half: sliders and fold-back arrow swap places. No backdrop-filter descendant here
+ * (just the two inline svg icons), so animating `filter: blur()` on it carries none of the bug above. */
 .hcx-logo { position: relative; display: block; flex: none; width: 1rem; height: 1rem; }
 .hcx-ico {
   position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;

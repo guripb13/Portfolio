@@ -21,8 +21,9 @@ interface HeaderControlsProps {
  * pill, and is as wide as the Options half (10rem on desktop, a round 2.75rem icon on tablet / phone). It simply covers a little
  * of the page below, like a menu.
  *
- * Opening: the rows dissolve in (blur -> sharp, transparent -> solid) while sliding out of the button, one after the other.
- * Closing: the reverse, the last row leaves first. The look (border, inner ring, glow, joined radii) is in header-pair.css.
+ * Opening: the rows slide out from under the button while they fade in, one after the other. Closing: the reverse, the
+ * last row leaves first. The look (border, inner ring, glow, joined radii), and why there is no blur in this reveal
+ * any more, is in header-pair.css.
  */
 export default function HeaderControls({ children }: HeaderControlsProps) {
   const [open, setOpen] = useState(false)
