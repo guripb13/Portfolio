@@ -1,0 +1,256 @@
+/* ==========================================================================
+   TOUCH TARGETS  ·  controls big enough to hit with a finger
+   --------------------------------------------------------------------------
+   Imported by src/main.tsx LAST. Un-layered, so it wins ties over the older files without editing them.
+   Delete the one import line in main.tsx to bring the previous sizes back.
+
+   The standard
+     Google Material Design: touch targets of at least 48 x 48 dp, with about 8 dp between neighbouring targets.
+     WCAG 2.2: 44 x 44 CSS px (2.5.5, enhanced) and never below 24 x 24 CSS px (2.5.8, minimum).
+     A CSS pixel is a density-independent unit, like dp, so 48px here is the same physical size on every screen DPI.
+     --tt below is that size.
+
+   Only for touch
+     Everything is inside @media (pointer: coarse): a phone or tablet whose main input is a finger. A mouse keeps the
+     exact layout it has today.
+
+   Two ways to reach 48px
+     1. The control can grow: the buttons, the header controls, the hero controls, the certificate arrows, the viewer
+        bar. They are made taller (and wider where they were narrower).
+     2. The control's LOOK must not change (nav links, the Back-to-top, the progress dots, small chips): it keeps its
+        size and gets an invisible hit area, a transparent ::after layer that reaches out around it. A tap on that
+        layer is a tap on the control.
+
+   What was measured (from the code, on a phone)
+     nav links 28px tall (36 from 640px up) · header buttons 40 to 44px · hero Customization / Cursor / Morph 40px ·
+     desktop Back-to-top 44px · certificate arrows 40px · carousel progress dots 6px · viewer dots 8px ·
+     viewer Prev / Next about 28px · viewer Close and Show credential 40px · "N certificates" chip about 28px ·
+     hint button 20px · "Official website" about 28px · Copy email 42px · cursor switch 24px ·
+     the short Contact buttons 33 to 40px.
+   ========================================================================== */
+
+:root {
+  --tt: 48px;
+}
+
+@media (pointer: coarse) {
+
+  /* ───────── 1 · Every tap: no double-tap-zoom delay on controls ───────── */
+  a,
+  button,
+  summary,
+  label,
+  [role="tab"],
+  [role="switch"],
+  [role="radio"] {
+    touch-action: manipulation;
+  }
+
+
+  /* ───────── 2 · Buttons (.btn and .btn-ghost: Email, socials, View all, Visit project, ...) ───────── */
+  .btn {
+    min-height: var(--tt);
+  }
+
+
+  /* ───────── 3 · Header controls: Theme | Options, its list, Share ─────────
+     header-pair.css sets the height of the joined pair and its list from --hp-h (a pill end is half of it, --hp-full). */
+  html .header-toggle-pair,
+  html .hcx-tray {
+    --hp-h: 3rem;
+    --hp-full: 1.5rem;
+  }
+  .hdr-btn {
+    min-height: var(--tt);
+  }
+}
+@media (pointer: coarse) and (max-width: 1023px) {
+  /* tablet and phone: the round icon buttons (index.css makes them 2.75rem) */
+  .hdr-btn {
+    width: 3rem;
+    height: 3rem;
+  }
+}
+
+@media (pointer: coarse) {
+
+  /* ───────── 4 · Hero: Customization, Cursor, Morph ─────────
+     HeroControls.tsx injects its own <style> after this file, so the variables are set with one more step of
+     specificity (html .hc-root) instead of relying on order. */
+  html .hc-root {
+    --hc-h: 3rem;
+    --hc-full: 1.5rem;
+  }
+
+
+  /* ───────── 5 · Navigation pill ─────────
+     The links are 36px tall (they already are from 640px up) and reach 6px into the pill's own padding on both sides
+     through the hit layer, so the tappable height is 48px. The highlight bubble follows the link's real size. */
+  header nav[aria-label="Primary"] a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+  }
+  header nav[aria-label="Primary"] a::after {
+    content: "";
+    position: absolute;
+    inset: -6px -1px;
+  }
+
+  /* Desktop-layout Back-to-top (tablets 768px and up): its circle drives the shape of the pill, so it keeps its size
+     and gets a 2px hit ring: 44px becomes 48px. */
+  .top-btn::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+  }
+
+
+  /* ───────── 6 · Work: certificate carousel ───────── */
+  /* the round arrows (they are 40px under 768px) */
+  button.cert-arrow {
+    min-width: var(--tt);
+    min-height: var(--tt);
+  }
+
+  /* the "N certificates & simulations" chip */
+  .cert-viewall-chip {
+    position: relative;
+  }
+  .cert-viewall-chip::after {
+    content: "";
+    position: absolute;
+    inset: -10px -6px;
+  }
+
+  /* the hint button under the carousel, and room between it and the dots so their hit areas never overlap */
+  .cert-hint-btn {
+    position: relative;
+  }
+  .cert-hint-btn::after {
+    content: "";
+    position: absolute;
+    inset: -12px -10px;
+  }
+  .cert-hint {
+    gap: 2.25rem;
+  }
+
+  /* progress dots: the dots keep their size, the spacing grows to 24px per dot and each one is 48px tall to hit */
+  [role="tablist"][aria-label="Choose a certificate"] {
+    gap: 18px;
+  }
+  [role="tablist"][aria-label="Choose a certificate"] > button {
+    position: relative;
+  }
+  [role="tablist"][aria-label="Choose a certificate"] > button::after {
+    content: "";
+    position: absolute;
+    inset: -21px -9px;
+  }
+
+
+  /* ───────── 7 · Project viewer ───────── */
+  /* Close, Show credential and the "Project 1 of 7" pill */
+  #project-viewer-modal .pv-header button.glass-pill,
+  #project-viewer-modal .pv-header > span.glass-pill,
+  #project-viewer-modal .pv-cred a.glass-pill {
+    height: 3rem;
+  }
+  #project-viewer-modal .pv-header button.glass-pill,
+  #project-viewer-modal .pv-cred a.glass-pill {
+    min-width: 3rem;
+    justify-content: center;
+  }
+
+  /* Prev / Next bar: the bar is 48px, the buttons 36px and reach into the bar's padding for the rest */
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
+    height: 3rem;
+  }
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    min-width: 72px;
+  }
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button::after {
+    content: "";
+    position: absolute;
+    inset: -6px -4px;
+  }
+
+  /* the dots in the bar: 20px wide and 48px tall to hit, side by side without overlapping */
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div {
+    gap: 12px;
+  }
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button {
+    position: relative;
+  }
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button::after {
+    content: "";
+    position: absolute;
+    inset: -20px -6px;
+  }
+
+  /* the scroll-down arrow in the text column (desktop-sized layouts with a touch screen) */
+  .pv-hint {
+    width: 3rem;
+    height: 3rem;
+    margin-left: -1.5rem;
+  }
+
+
+  /* ───────── 8 · About, Contact, settings ───────── */
+  /* "Official website" in the Education card */
+  a.group\/edu {
+    position: relative;
+  }
+  a.group\/edu::after {
+    content: "";
+    position: absolute;
+    inset: -10px -4px;
+  }
+
+  /* "Copy email" */
+  .email-copy-popover button {
+    min-height: var(--tt);
+  }
+
+  /* the on / off switch in the Cursor settings: the switch stays 42 x 24, the hit area is 50 x 48 */
+  .cs-switch::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
+  }
+
+  /* the Reload button of the slow-network loader */
+  #boot-slow .slow-reload {
+    min-height: 44px;
+    padding: 10px 20px;
+  }
+}
+
+/* Phones: the viewer's dots are a position indicator only. At 8px they cannot be hit reliably, and the bar has no room
+   to space them out next to two 72px buttons. Prev / Next, a swipe and the keyboard still move between certificates.
+   From 640px up they stay tappable (section 7). */
+@media (pointer: coarse) and (max-width: 639px) {
+  #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div {
+    pointer-events: none;
+  }
+
+  /* The phone nav pill is now 53px tall (as from 640px up), so the Back-to-top button rests 8px higher.
+     mobile-top.css has 45px here and uses !important because Navbar sets the old bottom inline. */
+  [data-vt="top"] {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem + 53px + 12px) !important;
+  }
+}
+
+/* Phones turned sideways: the pill is 53px there already, the hero text just needs to clear 1rem + 53px */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) and (max-width: 767px) {
+  #top .hero-copy {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 4.75rem) !important;
+  }
+}
