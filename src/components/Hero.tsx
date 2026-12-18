@@ -1,7 +1,6 @@
 import { useRef } from 'react'
 import { gsap, useGSAP } from '../lib/gsap'
 import { resume } from '../data/resume'
-import { getLite } from '../lib/liteMode'
 import HeroControls from './HeroControls'
 import GlassCard from './GlassCard'
 import ScatterHeading from './ScatterHeading'
@@ -92,8 +91,9 @@ export default function Hero({
   useGSAP(() => {
     if (!isAppLoaded) return
     const mm = gsap.matchMedia()
+    // The load-in animation and the scroll dissolve (blur) always run, on phones too, whether the Animations button is
+    // on or off. Only the device's own "reduce motion" setting turns them off.
     mm.add('(prefers-reduced-motion: no-preference)', () => {
-      if (getLite()) return
       gsap.fromTo(
         '.hero-fade',
         { y: 26, opacity: 0 },
