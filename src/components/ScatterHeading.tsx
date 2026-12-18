@@ -28,6 +28,61 @@ const FONT_FAMILY = '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif
 const WEIGHT = 800
 const MIN_FIT_SIZE = 13 // never shrink the fitted headline below this (px)
 
+/**
+ * Font size, wrapped lines and line height of the headline for a given width. The dot version and the plain version
+ * (animations off / reduced motion) both use it, so the plain text is always exactly the same size as the dots.
+ */
+function fitHeading(text: string, w: number, scale: number, mobileMaxLines?: number) {
+  const narrow = w < 480
+
+  // Responsive font size capped to avoid vertical blowout
+  const base = Math.max(38, Math.min(w * 0.095, 84, window.innerHeight * 0.12)) * scale
+
+  // Greedy word-wrap using the real font metrics
+  const m = document.createElement('canvas').getContext('2d')!
+  const wrapLines = (sz: number) => {
+    m.font = `${WEIGHT} ${sz}px ${FONT_FAMILY}`
+    setSpacing(m)
+    const out: string[] = []
+    let cur = ''
+    for (const word of text.split(' ')) {
+      const t = cur ? `${cur} ${word}` : word
+      if (m.measureText(t).width > w - 8 && cur) {
+        out.push(cur)
+        cur = word
+      } else {
+        cur = t
+      }
+    }
+    if (cur) out.push(cur)
+    return out
+  }
+
+  let size = base
+  let lines = wrapLines(size)
+
+  // Phones: shrink the font until the headline fits in the requested number of lines
+  if (narrow && mobileMaxLines) {
+    size = Math.min(w * 0.11, 40)
+    lines = wrapLines(size)
+    while (lines.length > mobileMaxLines && size > MIN_FIT_SIZE) {
+      size -= 0.5
+      lines = wrapLines(size)
+    }
+  }
+
+  // Generous line-height so descenders never collide with ascenders below
+  const lineH = Math.round(size * (narrow ? 1.2 : 1.3))
+  const h = Math.ceil(lines.length * lineH + size * 0.2)
+  return { size, lines, lineH, h }
+}
+
+const setSpacing = (c: CanvasRenderingContext2D) => {
+  try {
+    if ('letterSpacing' in c) (c as any).letterSpacing = '0.035em'
+  } catch {}
+}
+
 export default function ScatterHeading({ text, className = '', mobileMaxLines, scale = 1, justify = false ,bold = false}: Props) {
   const wrap = useRef<HTMLSpanElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -59,60 +114,15 @@ export default function ScatterHeading({ text, className = '', mobileMaxLines, s
     const ptr = { x: -9999, y: -9999 }
     const markDirty = () => { dirty = true }
 
-    const setSpacing = (c: CanvasRenderingContext2D) => {
-      try {
-        if ('letterSpacing' in c) (c as any).letterSpacing = '0.035em'
-      } catch {}
-    }
-
     const build = () => {
       const w = Math.floor(host.clientWidth)
       if (w < 50) return // hidden instance (display: none) does nothing
       lastW = w
 
-      const narrow = w < 480
-
-      // Responsive font size capped to avoid vertical blowout
-      const base = Math.max(38, Math.min(w * 0.095, 84, window.innerHeight * 0.12)) * scale
-
-      // Greedy word-wrap using the real font metrics
-      const m = document.createElement('canvas').getContext('2d')!
-      const wrapLines = (sz: number) => {
-        m.font = `${WEIGHT} ${sz}px ${FONT_FAMILY}`
-        setSpacing(m)
-        const out: string[] = []
-        let cur = ''
-        for (const word of text.split(' ')) {
-          const t = cur ? `${cur} ${word}` : word
-          if (m.measureText(t).width > w - 8 && cur) {
-            out.push(cur)
-            cur = word
-          } else {
-            cur = t
-          }
-        }
-        if (cur) out.push(cur)
-        return out
-      }
-
-      let size = base
-      let lines = wrapLines(size)
-
-      // Phones: shrink the font until the headline fits in the requested number of lines
-      if (narrow && mobileMaxLines) {
-        size = Math.min(w * 0.11, 40)
-        lines = wrapLines(size)
-        while (lines.length > mobileMaxLines && size > MIN_FIT_SIZE) {
-          size -= 0.5
-          lines = wrapLines(size)
-        }
-      }
+      const { size, lines, lineH, h } = fitHeading(text, w, scale, mobileMaxLines)
 
       document.documentElement.style.setProperty('--hero-fs', `${size}px`)
 
-      // Generous line-height so descenders never collide with ascenders below
-      const lineH = Math.round(size * (narrow ? 1.2 : 1.3))
-      const h = Math.ceil(lines.length * lineH + size * 0.2)
       W = w
       H = h
       host.style.height = `${h}px`
@@ -356,22 +366,113 @@ export default function ScatterHeading({ text, className = '', mobileMaxLines, s
     }
   }, [text, reduced, theme, mobileMaxLines,scale,justify,bold])
 
+  // Animations off / reduced motion: the headline is drawn as plain text with the SAME layout as the dots
+  // (same font size, weight, letter spacing, line height, wrapping and position), so nothing on the page shifts or resizes.
+  useEffect(() => {
+    if (!reduced) return
+    const host = wrap.current
+    const cv = canvas.current
+    if (!host || !cv) return
+    const ctx = cv.getContext('2d')
+    if (!ctx) return
+
+    let alive = true
+    let lastW = 0
+    let lastH = window.innerHeight
+
+    const draw = () => {
+      const w = Math.floor(host.clientWidth)
+      if (w < 50) return // hidden instance (display: none) does nothing
+      lastW = w
+      const { size, lines, lineH, h } = fitHeading(text, w, scale, mobileMaxLines)
+      document.documentElement.style.setProperty('--hero-fs', `${size}px`)
+      host.style.height = `${h}px`
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 3)
+      cv.width = Math.round(w * dpr)
+      cv.height = Math.round(h * dpr)
+      cv.style.width = `${w}px`
+      cv.style.height = `${h}px`
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, w, h)
+
+      ctx.font = `${WEIGHT} ${size}px ${FONT_FAMILY}`
+      ctx.textBaseline = 'top'
+      setSpacing(ctx)
+      ctx.fillStyle = getComputedStyle(host).color
+      ctx.strokeStyle = ctx.fillStyle
+      const lw = bold ? size * 0.05 : 0
+      ctx.lineWidth = lw
+      ctx.lineJoin = 'round'
+      const pad = lw / 2
+      const put = (t: string, x: number, y: number) => {
+        ctx.fillText(t, x + pad, y + pad)
+        if (bold) ctx.strokeText(t, x + pad, y + pad)
+      }
+
+      lines.forEach((l, i) => {
+        const words = l.split(' ')
+        const isLast = i === lines.length - 1
+        if (justify && !isLast && words.length > 1) {
+          const used = words.reduce((sum, wd) => sum + ctx.measureText(wd).width, 0)
+          const gap = ((w - 2) - used) / (words.length - 1)
+          let x = 0
+          for (const wd of words) {
+            put(wd, x, i * lineH)
+            x += ctx.measureText(wd).width + gap
+          }
+        } else {
+          put(l, 0, i * lineH)
+        }
+      })
+    }
+
+    let t = 0
+    const ro = new ResizeObserver(() => {
+      window.clearTimeout(t)
+      t = window.setTimeout(() => {
+        if (alive && Math.abs(host.clientWidth - lastW) > 1) draw()
+      }, 120)
+    })
+    ro.observe(host)
+
+    const onResize = () => {
+      window.clearTimeout(t)
+      t = window.setTimeout(() => {
+        if (alive && Math.abs(window.innerHeight - lastH) > 40) {
+          lastH = window.innerHeight
+          draw()
+        }
+      }, 160)
+    }
+    window.addEventListener('resize', onResize)
+
+    // Make sure the web font is fully loaded before measuring and drawing
+    const loadFont = async () => {
+      try {
+        if (document.fonts) {
+          await document.fonts.load(`${WEIGHT} 64px "Bricolage Grotesque"`)
+          await document.fonts.ready
+        }
+      } catch {}
+      if (alive) draw()
+    }
+    loadFont()
+
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+      ro.disconnect()
+      window.removeEventListener('resize', onResize)
+    }
+  }, [text, reduced, theme, mobileMaxLines, scale, justify, bold])
+
   return (
     <h1 className={className}>
-      <span
-        className={
-          reduced
-            ? 'block font-display text-[clamp(1.35rem,5.6vw,1.9rem)] font-bold leading-[1.18] md:text-[clamp(2.75rem,8vw,7.5rem)]'
-            : 'sr-only'
-        }
-      >
-        {text}
+      <span className="sr-only">{text}</span>
+      <span ref={wrap} aria-hidden="true" className="relative block min-h-[2.5rem] w-full">
+        <canvas ref={canvas} className="absolute left-0 top-0 block" />
       </span>
-      {!reduced && (
-        <span ref={wrap} aria-hidden="true" className="relative block min-h-[2.5rem] w-full">
-          <canvas ref={canvas} className="absolute left-0 top-0 block" />
-        </span>
-      )}
     </h1>
   )
 }
