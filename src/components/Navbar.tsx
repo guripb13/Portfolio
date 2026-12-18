@@ -7,7 +7,7 @@ import { shouldReduceMotion } from '../lib/motion'
 import { NAV_FIX_CSS } from './navCss'
 import { clamp, NAV_REACH, BORDER, NECK_GAP, CAP_PULL, CAP_K, CAP_C, JELLY, JELLY_K, JELLY_C, navShapePath } from './navShape'
 import { MORPH_CARD, MORPH_HEAD, MORPH_CARDS_DESKTOP, MORPH_CARDS_MOBILE, setMorphName, clearMorphName, pickMorphElements, sectionAtMiddle, finishPassedTriggers } from './morphPick'
-import ThemeToggle from './ThemeToggle'
+import HeaderControls from './HeaderControls'
 import AnimationsToggle from './AnimationsToggle'
 
 import ShareButton from './ShareButton'
@@ -1498,9 +1498,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
         }`}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center">
-          <div className="header-toggle-pair justify-self-start flex items-center gap-2">
-            <ThemeToggle className="hdr-btn" />
-            <AnimationsToggle className="hdr-btn" />
+          <div className="justify-self-start">
+            <HeaderControls>
+              <AnimationsToggle className="hdr-btn" />
+            </HeaderControls>
           </div>
           <span className="font-display text-base font-semibold tracking-tight text-frost">
             Portfolio
@@ -1521,10 +1522,11 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
           : undefined}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center md:grid-cols-[1fr_auto_1fr]">
-          {/* LEFT: theme + animations */}
-          <div className="header-toggle-pair hidden md:flex justify-start items-center gap-2">
-            <ThemeToggle className="hdr-btn" />
-            <AnimationsToggle className="hdr-btn" />
+          {/* LEFT: one collapsed button. Left half = Theme, right half = Options (opens a list DOWNWARD: Animations, and any button added later) */}
+          <div className="hidden md:flex justify-start">
+            <HeaderControls>
+              <AnimationsToggle className="hdr-btn" />
+            </HeaderControls>
           </div>
 
           {/* CENTRE: the nav pill */}
