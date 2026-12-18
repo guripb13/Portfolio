@@ -83,8 +83,6 @@ html .hcx-tray .hcx-item > .hdr-btn:hover {
   box-shadow: var(--hp-sh-h) !important;
 }
 
-@media (prefers-reduced-motion: reduce) {
-
 /* ── Options: the list that opens under the right half (see HeaderControls.tsx) ── */
 /* While the list is open, the Options half joins it: its bottom edge gets the gentle radius and it is tinted, like the Customization launcher. */
 html .hcx-root[data-open="true"] .header-toggle-pair > .hdr-btn:last-child,
