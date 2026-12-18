@@ -105,7 +105,7 @@ html .hcx-tray .hcx-item:last-child > .hdr-btn:focus-visible { border-radius: va
 
 /* Opening: dissolve in (blur -> sharp) while sliding down out of the button, one row after the other. Closing: the reverse. */
 .hcx-item {
-  opacity: 0; transform: translateY(-.9rem) scale(.9); transform-origin: top right; filter: blur(8px); visibility: hidden;
+  opacity: 0; transform: translateY(-.9rem) scale(.9); transform-origin: top center; filter: blur(8px); visibility: hidden;
   transition:
     opacity .24s ease var(--hcx-out, 0ms),
     transform .32s cubic-bezier(.5, 0, .9, .4) var(--hcx-out, 0ms),
@@ -138,4 +138,27 @@ html .hcx-tray .hcx-item:last-child > .hdr-btn:focus-visible { border-radius: va
 html.lite-mode .header-toggle-pair > .hdr-btn, html.lite-mode .hcx-tray .hcx-item > .hdr-btn,
 html.lite-mode .hcx-item, html.lite-mode .hcx-tray[data-open="true"] .hcx-item, html.lite-mode .hcx-ico {
   transition-duration: 0s !important; transition-delay: 0s !important;
+}
+
+/* ── Even distribution of the top bar (desktop, 1024px and up) ──
+ * The bar is a grid [ controls | nav pill | share ] whose two outer columns are equal, so the pill is centred. The gap between a
+ * side group and the pill is only equal if both side groups are equally WIDE: so the collapsed Theme | Options button and the
+ * Share button share ONE width, --hdr-w (the two halves of the collapsed button are half of it each).
+ * --hdr-w is at most 14rem, and it shrinks on narrow desktops so a side group can never run into the pill or leave the screen:
+ * the bar is at most 80rem wide with 3rem padding each side, the pill is about 34rem, and 1.5rem is kept free around it.
+ */
+@media (min-width: 1024px) {
+  :root { --hdr-w: clamp(10.5rem, calc((min(100vw, 80rem) - 6rem - 35.5rem) / 2), 14rem); }
+  html .hdr-btn { width: var(--hdr-w); }
+  html .header-toggle-pair > .hdr-btn {
+    width: calc((var(--hdr-w) - var(--hp-gap)) / 2);
+    padding: 0 .6rem !important; font-size: .8125rem; gap: .4rem;
+  }
+  /* the list is as wide as the whole collapsed button, so the longer labels ("Animations: Off") fit */
+  .hcx-tray { left: 0; align-items: stretch; }
+  html .hcx-tray .hcx-item > .hdr-btn { width: 100%; }
+}
+/* narrow desktops: the Options half shows only its icon, so nothing is squeezed */
+@media (min-width: 1024px) and (max-width: 1139px) {
+  .hcx-label { display: none; }
 }
