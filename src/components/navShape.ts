@@ -23,6 +23,7 @@ interface NavShapeOpts {
   rx?: number       // button radii once it is free (squash and stretch). Default: outerBr
   ry?: number
   pull?: number     // px the pill's left end is drawn toward the button
+  neckGap?: number  // clear space at which the neck pinches off. Default: NECK_GAP
   inset?: number
 }
 
@@ -65,7 +66,7 @@ export function navShapePath(opts: NavShapeOpts): string {
 
   // State 2: neck has pinched off (or is too thin to see): pill + button
   const gap = d - outerR - outerBr
-  const s = gap > 0 ? gap / NECK_GAP : 0
+  const s = gap > 0 ? gap / (opts.neckGap ?? NECK_GAP) : 0
   const v = s >= 1 ? 0 : NECK_FAT * Math.pow(1 - s, NECK_SOFT) // 0 = no neck
   if (v < 0.01) return freeP
 

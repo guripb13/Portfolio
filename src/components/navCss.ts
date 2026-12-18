@@ -103,4 +103,17 @@ html.nav-morph::view-transition-old(site-top) { display: none; }
 html.nav-morph::view-transition-new(site-nav),
 html.nav-morph::view-transition-new(site-bar),
 html.nav-morph::view-transition-new(site-top) { animation: none; mix-blend-mode: normal; }
+/* Back to top: the button and the liquid neck are part of the same glass outline as the pill, so the outline's own fill is now
+   see-through (the page shows through the button, softened by the surface's backdrop blur). The pill keeps its old density
+   through a backing under its links: the two layers together add up to the previous opacity (0.9 dark, about 0.95 light). */
+.nav-shape-surface { background: rgb(38 42 54 / 0.46); }
+.nav-pill-backing { background: rgb(38 42 54 / 0.82); }
+html[data-theme="light"] .nav-shape-surface { background: linear-gradient(140deg, rgba(252, 253, 255, 0.46) 0%, rgba(230, 239, 254, 0.4) 100%); }
+html[data-theme="light"] .nav-pill-backing { background: linear-gradient(140deg, rgba(252, 253, 255, 0.91) 0%, rgba(230, 239, 254, 0.85) 100%); }
+/* In light mode the desktop button also had its own solid white fill, border and shadow: the glass outline draws those now */
+html[data-theme="light"] button.top-btn[aria-label="Back to top"] {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
 `
