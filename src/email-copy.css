@@ -14,6 +14,13 @@
         safe triangle), not by a CSS delay. Tab to the Email link also shows it.
         POPOVER_QUERY in lib/hoverIntent.ts must stay the same as the media query below.
 
+   The pop-up's animation (same style as the Customization and Options buttons)
+     IN   it slides out of the Email button's edge while it sharpens from a soft blur, grows from a small size and
+          fades in (0.6s, expo ease-out). The label follows 0.12s later.
+     OUT  the reverse and quicker: it tucks back towards the Email button, shrinks, blurs and fades (0.2 to 0.3s).
+     At rest it carries no filter and no transform, so the glass blur of the button works normally.
+     Reduced motion and Lite mode (Animations off): only a short fade.
+
    The Copy button is never display: none, so keyboards and screen readers always reach it.
    ========================================================================== */
 
@@ -50,6 +57,16 @@
 }
 .ec-copy-text { display: none; }
 .ec-copy svg { display: block; flex: none; }
+
+/* after a copy the icon pops in (a tick, or an exclamation mark if the copy failed), with a small spring */
+@keyframes ec-ico-in {
+  from { opacity: 0; transform: scale(.4) rotate(-45deg); }
+  to   { opacity: 1; transform: none; }
+}
+.ec-copy[data-state="copied"] svg,
+.ec-copy[data-state="failed"] svg {
+  animation: ec-ico-in .38s cubic-bezier(.34, 1.56, .64, 1) both;
+}
 
 /* the address under the row (phones). Turns into the result of the copy. */
 .ec-note {
@@ -97,33 +114,93 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
     font-size: .9375rem;
     font-weight: 600;
 
-    /* closed: still in the layout (so it can be reached with Tab), but invisible and not hoverable */
+    /* CLOSED (the way OUT): tucked back towards the Email button, small, soft and see-through. Not display: none, so it
+       can still be reached with Tab. A faster, steeper curve than the way in, like a drawer being pushed shut. */
     opacity: 0;
     pointer-events: none;
-    transform: translate(-.5rem, -50%) scale(.94);
+    filter: blur(8px);
+    transform: translate(-1.5rem, -50%) scale(.82);
     transform-origin: left center;
     transition:
       opacity .2s ease,
-      transform .32s cubic-bezier(.16, 1, .3, 1),
+      filter .22s ease,
+      transform .3s cubic-bezier(.5, 0, .9, .4),
       box-shadow var(--lg-base, .32s) var(--lg-ease, ease),
       border-color var(--lg-base, .32s) var(--lg-ease, ease),
       color var(--lg-fast, .16s) ease;
   }
-  .ec-copy-text { display: inline; }
+
+  /* the label comes in after the button has started to open, and leaves first */
+  .ec-copy-text {
+    display: inline;
+    opacity: 0;
+    transform: translateX(-.4rem);
+    transition: opacity .14s ease, transform .2s ease;
+  }
   .ec-note { display: none; }
 
-  /* open: the pointer rested on the Email button (lib/hoverIntent.ts), or the Email link / Copy button has keyboard focus */
+  /* OPEN (the way IN): the pointer rested on the Email button (lib/hoverIntent.ts), or the Email link / Copy button has
+     keyboard focus. It slides out of the Email button's edge while it sharpens, grows and fades in. */
   .ec-wrap[data-open="true"] .ec-copy.btn,
   .ec-wrap:has(:focus-visible) .ec-copy.btn {
     opacity: 1;
     pointer-events: auto;
+    filter: none;
     transform: translate(0, -50%) scale(1);
+    transition:
+      opacity .32s ease,
+      filter .4s ease,
+      transform .6s cubic-bezier(.16, 1, .3, 1),
+      box-shadow var(--lg-base, .32s) var(--lg-ease, ease),
+      border-color var(--lg-base, .32s) var(--lg-ease, ease),
+      color var(--lg-fast, .16s) ease;
+  }
+  .ec-wrap[data-open="true"] .ec-copy-text,
+  .ec-wrap:has(:focus-visible) .ec-copy-text {
+    opacity: 1;
+    transform: none;
+    transition: opacity .3s ease .12s, transform .45s cubic-bezier(.16, 1, .3, 1) .12s;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+/* Reduced motion: no slide, scale or blur, only a short fade. */
+@media (hover: hover) and (pointer: fine) and (min-width: 1024px) and (prefers-reduced-motion: reduce) {
   .ec-copy.btn,
+  .ec-wrap[data-open="true"] .ec-copy.btn,
+  .ec-wrap:has(:focus-visible) .ec-copy.btn {
+    filter: none;
+    transform: translate(0, -50%);
+    transition: opacity .15s ease, box-shadow .2s ease, border-color .2s ease, color .16s ease;
+  }
+  .ec-copy-text,
+  .ec-wrap[data-open="true"] .ec-copy-text,
+  .ec-wrap:has(:focus-visible) .ec-copy-text {
+    transform: none;
+    transition: opacity .15s ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ec-copy[data-state="copied"] svg,
+  .ec-copy[data-state="failed"] svg { animation: none; }
   .ec-note { transition-duration: 0s !important; }
 }
-html.lite-mode .ec-copy.btn,
+
+/* Lite mode (the site's Animations button is off): the same, only a short fade */
+@media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+  html.lite-mode .ec-copy.btn,
+  html.lite-mode .ec-wrap[data-open="true"] .ec-copy.btn,
+  html.lite-mode .ec-wrap:has(:focus-visible) .ec-copy.btn {
+    filter: none;
+    transform: translate(0, -50%);
+    transition: opacity .15s ease, box-shadow .2s ease, border-color .2s ease, color .16s ease;
+  }
+  html.lite-mode .ec-copy-text,
+  html.lite-mode .ec-wrap[data-open="true"] .ec-copy-text,
+  html.lite-mode .ec-wrap:has(:focus-visible) .ec-copy-text {
+    transform: none;
+    transition: opacity .15s ease;
+  }
+}
+html.lite-mode .ec-copy[data-state="copied"] svg,
+html.lite-mode .ec-copy[data-state="failed"] svg { animation: none; }
 html.lite-mode .ec-note { transition-duration: 0s !important; }
