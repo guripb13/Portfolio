@@ -22,7 +22,6 @@ export default function AnimationsToggle({ className = '', compact = false }: An
       type="button"
       aria-label={`Turn animations ${animationsOn ? 'off' : 'on'}`}
       aria-pressed={animationsOn}
-      data-magnetic
       data-cursor-hide
       onClick={toggleLite}
       className={`hero-fade btn btn-ghost pointer-events-auto backdrop-blur-md items-center gap-2 border border-white/15 hover:border-white/30 ${className}`}
