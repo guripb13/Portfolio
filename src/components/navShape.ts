@@ -3,16 +3,10 @@ export const clamp = (n: number, min: number, max: number) => Math.min(max, Math
 export const NAV_REACH = 90
 export const BORDER = 1.5
 
-// Liquid "mercury" motion of the Back to top button (tune here)
-export const NECK_GAP = 7       // px of clear space between pill and button at which the liquid neck pinches off
+// Shape of the liquid neck of the Back to top button. The motion itself (springs, snap, suction) is tuned in mercuryMotion.ts
+export const NECK_GAP = 7       // px of clear space between pill and button at which the liquid neck pinches off (the motion stretches it while pouring out)
 export const NECK_FAT = 0.5     // how fat the neck is while pill and button still overlap
 export const NECK_SOFT = 1.25   // how the neck thins while it stretches: higher = thick for longer, then thins faster at the end
-export const CAP_PULL = 2       // px the pill's left end is drawn toward the button while the neck holds
-export const CAP_K = 380        // stiffness of that pill end springing back when the neck lets go (damping ratio about 0.32)
-export const CAP_C = 12.5
-export const JELLY = 0.013      // how much the button stretches along its path per unit of speed
-export const JELLY_K = 520      // squash and stretch spring (damping ratio about 0.34): a short, soft wobble after it stops
-export const JELLY_C = 15.5
 
 interface NavShapeOpts {
   w: number

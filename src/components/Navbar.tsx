@@ -5,7 +5,8 @@ import { throttle } from '../lib/perf'
 import { BubbleSpring } from '../lib/bubbleSpring'
 import { shouldReduceMotion } from '../lib/motion'
 import { NAV_FIX_CSS } from './navCss'
-import { clamp, NAV_REACH, BORDER, NECK_GAP, CAP_PULL, CAP_K, CAP_C, JELLY, JELLY_K, JELLY_C, navShapePath } from './navShape'
+import { clamp, NAV_REACH, BORDER, navShapePath } from './navShape'
+import { MercuryMotion } from './mercuryMotion'
 import { MORPH_CARD, MORPH_HEAD, MORPH_CARDS_DESKTOP, MORPH_CARDS_MOBILE, setMorphName, clearMorphName, pickMorphElements, sectionAtMiddle, finishPassedTriggers } from './morphPick'
 import HeaderControls from './HeaderControls'
 import AnimationsToggle from './AnimationsToggle'
@@ -205,199 +206,23 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
     )
   }, { scope: entrance })
 
-  // DESKTOP: live nav-shape stretch and button emerge effect (>= 768px only)
+  // DESKTOP: the Back to top button is poured out of the nav pill like a drop of mercury (>= 768px only).
+  // All of the motion lives in MercuryMotion (mercuryMotion.ts); this only connects it to the elements.
   useEffect(() => {
     if (isMobile) return
     const host = shapeRef.current
     const body = bodyRef.current
     const wrap = btnWrapperRef.current
     const btn = buttonRef.current
-    const arrow = arrowIconRef.current
     if (!host || !body || !wrap || !btn) return
 
-    const reduced = shouldReduceMotion()
-    const big = window.innerWidth >= 640
-    const r = big ? 22 : 18
-    const D = big ? 58 : 50 // final distance from the nav
-
-    // p: how far the button has poured out (0 = inside the pill, 1 = resting place)
-    // b: how far the pill's left end is drawn toward the button, sg: squash and stretch of the button. Both are springs.
-    const s = { p: 0, v: 0, target: 0 as 0 | 1, b: 0, bv: 0, sg: 0, sv: 0 }
-    let raf = 0
-    let last = 0
-    let interactive = false
-    let glowTimer = 0
-    let lastPathKey = ''
-
-    let navW = body.offsetWidth || 400
-    let navH = body.offsetHeight || 48
-
-    const clipEls = host.querySelectorAll<HTMLElement>('[data-clip]')
-
-    // Clear space between pill and button at progress p (negative = they overlap), and whether the button is still hidden in the cap
-    const gapAt = (p: number, pull = 0) => {
-      const br = r * (0.6 + 0.4 * Math.min(p, 1.05))
-      const d = navH / 2 - r + D * p - pull // cap centre to button centre
-      return { gap: d - navH / 2 - br, hidden: d <= navH / 2 - br }
-    }
-
-    const playGlow = () => {
-      if (reduced) return
-      btn.classList.remove('is-glow')
-      void btn.offsetWidth // restart the animation
-      btn.classList.add('is-glow')
-      window.clearTimeout(glowTimer)
-      glowTimer = window.setTimeout(() => btn.classList.remove('is-glow'), 2400)
-    }
-    const stopGlow = () => {
-      window.clearTimeout(glowTimer)
-      btn.classList.remove('is-glow')
-    }
-
-    wrap.style.transformOrigin = 'center center'
-
-    const render = () => {
-      const p = s.p
-      const scale = 0.6 + 0.4 * Math.min(p, 1.05)
-
-      // Squash and stretch: only once the neck has let go, so the shape never jumps at the pinch
-      const { gap } = gapAt(p, s.b)
-      const sg = clamp(s.sg, -0.08, 0.08) * clamp((gap - NECK_GAP) / 6, 0, 1)
-      const sx = 1 + sg
-      const sy = 1 / sx
-
-      // Direct transform for button wrapper
-      wrap.style.transform = `translate3d(${-D * p}px, 0, 0) scale(${(scale * sx).toFixed(4)}, ${(scale * sy).toFixed(4)})`
-      // Fade the whole button (background, ring, arrow) so it is fully invisible while hidden behind the nav
-      const wrapOpacity = clamp((p - 0.15) / 0.45, 0, 1)
-      wrap.style.opacity = wrapOpacity.toFixed(3)
-      wrap.style.visibility = wrapOpacity === 0 ? 'hidden' : 'visible'
-      // Smooth Hermite interpolation for arrow opacity and subtle drift
-      const arrowProgress = clamp((p - 0.32) / 0.48, 0, 1)
-      const arrowT = arrowProgress * arrowProgress * (3 - 2 * arrowProgress)
-      if (arrow) {
-        arrow.style.opacity = String(arrowT)
-        arrow.style.transform = `translate3d(0, ${(5 * (1 - arrowT)).toFixed(2)}px, 0)`
-      }
-
-      // Geometry coordinates
-      const bx = NAV_REACH + r - D * p
-      const outerR = navH / 2
-      const outerBr = r * scale
-
-      // Skip path rebuild when key hasn't changed
-      const clipKey = `${p.toFixed(4)}|${s.b.toFixed(3)}|${sg.toFixed(4)}|${navW}|${navH}`
-      if (clipKey !== lastPathKey) {
-        lastPathKey = clipKey
-        const shape = { w: navW, h: navH, bx, outerR, outerBr, rx: outerBr * sx, ry: outerBr * sy, pull: s.b }
-        const outer = navShapePath({ ...shape, inset: 0 })
-        const inner = navShapePath({ ...shape, inset: BORDER })
-        const outerVal = `path("${outer}")`
-        const innerVal = `path("${inner}")`
-        const ringVal = `path(evenodd, "${outer} ${inner}")`
-
-        clipEls.forEach((el) => {
-          const kind = el.getAttribute('data-clip')
-          const val = kind === 'outer' ? outerVal : kind === 'inner' ? innerVal : ringVal
-          el.style.clipPath = val
-          el.style.setProperty('-webkit-clip-path', val)
-        })
-      }
-
-      host.classList.add('is-ready')
-
-      const on = s.target === 1 && p > 0.7
-      if (on !== interactive) {
-        interactive = on
-        wrap.style.pointerEvents = on ? 'auto' : 'none'
-        btn.style.pointerEvents = on ? 'auto' : 'none'
-        btn.tabIndex = on ? 0 : -1
-        btn.setAttribute('aria-hidden', on ? 'false' : 'true')
-      }
-    }
-
-    const frame = (now: number) => {
-      const dt = Math.min(Math.max((now - last) / 1000, 0), 1 / 30)
-      last = now
-      const showing = s.target === 1
-      // pour out: k = 150, damping ratio 0.7 (~5% overshoot, a soft settle)
-      // pull back in: k = 200, damping ratio 0.95 (almost critically damped, so it is absorbed without a bounce)
-      const k = showing ? 150 : 200
-      const c = 2 * (showing ? 0.7 : 0.95) * Math.sqrt(k)
-      // The pill's left end is drawn toward the button while the neck holds, and springs back when it lets go
-      const { gap, hidden } = gapAt(s.p)
-      const bTarget = !hidden && gap < NECK_GAP ? CAP_PULL * Math.pow(gap <= 0 ? 1 : 1 - gap / NECK_GAP, 0.35) : 0
-      const steps = 6
-      const h = dt / steps
-      for (let i = 0; i < steps; i++) {
-        s.v += (-k * (s.p - s.target) - c * s.v) * h
-        s.p += s.v * h
-        s.bv += (-CAP_K * (s.b - bTarget) - CAP_C * s.bv) * h
-        s.b += s.bv * h
-        // the button stretches along its path while it moves fast and wobbles back to round once it stops
-        const stretch = clamp(Math.abs(s.v) * JELLY, 0, 0.07)
-        s.sv += (-JELLY_K * (s.sg - stretch) - JELLY_C * s.sv) * h
-        s.sg += s.sv * h
-      }
-      if (s.target === 0 && s.p < 0) {
-        s.p = 0
-        s.v = 0
-      }
-      render()
-
-      if (
-        Math.abs(s.p - s.target) < 0.0004 && Math.abs(s.v) < 0.006 &&
-        Math.abs(s.b) < 0.01 && Math.abs(s.bv) < 0.3 && Math.abs(s.sg) < 0.002 && Math.abs(s.sv) < 0.05
-      ) {
-        s.p = s.target
-        s.v = s.b = s.bv = s.sg = s.sv = 0
-        render()
-        host.classList.remove('is-moving')
-        if (s.target === 1) playGlow()
-        raf = 0
-        return
-      }
-      raf = requestAnimationFrame(frame)
-    }
-
-    springToRef.current = (t) => {
-      if (t === 0) stopGlow()
-      s.target = t
-      if (reduced) {
-        s.p = t
-        s.v = s.b = s.bv = s.sg = s.sv = 0
-        render()
-        if (t === 1) playGlow()
-        return
-      }
-      host.classList.add('is-moving')
-      if (!raf) {
-        last = performance.now()
-        raf = requestAnimationFrame(frame)
-      }
-    }
-
-    // Measure nav body dimensions using offsetWidth & offsetHeight
-    const measure = () => {
-      const w = body.offsetWidth
-      const h = body.offsetHeight
-      if (w > 0 && h > 0 && (w !== navW || h !== navH)) {
-        navW = w
-        navH = h
-        render()
-      }
-    }
-
-    const ro = new ResizeObserver(measure)
-    ro.observe(body)
-
-    render() // initial render
-
+    const mercury = new MercuryMotion(
+      { host, body, wrap, btn, arrow: arrowIconRef.current },
+      shouldReduceMotion(),
+    )
+    springToRef.current = (t) => mercury.to(t)
     return () => {
-      ro.disconnect()
-      if (raf) cancelAnimationFrame(raf)
-      stopGlow()
-      host.classList.remove('is-moving')
+      mercury.destroy()
       springToRef.current = () => {}
     }
   }, [isMobile])
@@ -1595,7 +1420,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
                   <nav
                     aria-label="Primary"
                     data-cursor-hide
-                    className="relative flex items-center gap-1 p-1.5 text-sm rounded-full overflow-hidden border border-transparent"
+                    className="nav-pill-backing relative flex items-center gap-1 p-1.5 text-sm rounded-full overflow-hidden border border-transparent"
                     style={{ touchAction: 'pan-y' }}
                     onPointerDown={handleNavPointerDown}
                     onPointerMove={handleNavPointerMove}
