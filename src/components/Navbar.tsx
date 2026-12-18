@@ -1344,7 +1344,7 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
                   <button
                     ref={buttonRef}
                     type="button"
-                    data-magnetic
+                    data-cursor-hide
                     tabIndex={-1}
                     aria-hidden="true"
                     aria-label="Back to top"
