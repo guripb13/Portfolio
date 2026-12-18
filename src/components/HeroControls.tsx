@@ -16,8 +16,12 @@ interface HeroControlsProps {
  * At rest (open) the items carry no filter / transform, so the glass blur of the buttons works normally.
  *
  * Joined look (a split button): once open, the launcher and the two buttons form ONE row of equal height.
- * Only the two outer ends are full pills. Every edge where two buttons meet has a small radius, with a thin gap in between.
- * Closed, the launcher is a plain round button again (its radius animates between the two shapes).
+ * Only the two outer ends are full pills. Every edge where two buttons meet has a soft radius (--hc-ri), with a thin gap in between.
+ * Closed, the launcher is a single pill with its logo and the word "Customization" (its radii animate between the two shapes).
+ *
+ * Radii: a pill end is written as half the button height (--hc-full), NEVER as 999px. When a 999px corner shares a side with a
+ * small one, CSS scales EVERY radius of the box down until the pair fits that side, which squeezed the soft inner corners to
+ * under 1px (sharp squares). With --hc-full the radii on every side add up to at most the side's length, so nothing is scaled.
  *
  * Border: every button has the same double edge, an outer 1px border plus an INNER ring and a soft inner glow, with a bright
  * top edge (the look of the Theme / Animations buttons). The look comes from the --hc-* variables below (dark and light).
@@ -25,7 +29,7 @@ interface HeroControlsProps {
  */
 const CSS = `
 .hc-root{
-  --hc-ri: .9rem; --hc-gap: .18rem;
+  --hc-h: 2.5rem; --hc-full: 1.25rem; --hc-ri: 1.05rem; --hc-gap: .18rem;
   --hc-bd: rgb(255 255 255 / .17);
   --hc-bd-h: rgb(255 255 255 / .34);
   --hc-bd-on: rgb(125 180 255 / .55);
@@ -81,12 +85,12 @@ html[data-theme="light"] .hc-root{
     visibility 0s linear var(--hc-in, 0ms);
 }
 
-/* ── the joined row: same height, small radius on every inner edge, full pill on the two outer ends ── */
-.hc-root button.hc-launcher, .hc-root .hc-item > button{ box-sizing: border-box; height: 2.5rem; }
+/* ── the joined row: same height, a soft radius on every inner edge, a full pill on the two outer ends ── */
+.hc-root button.hc-launcher, .hc-root .hc-item > button{ box-sizing: border-box; height: var(--hc-h); }
 .hc-root .hc-item > button{ padding-block: 0; padding-inline: .95rem; border-radius: var(--hc-ri); }
-.hc-root .hc-item:last-child > button{ border-radius: var(--hc-ri) 999px 999px var(--hc-ri); }
-.hc-root button.hc-launcher{ border-radius: 999px; }
-.hc-root[data-open="true"] button.hc-launcher{ border-radius: 999px var(--hc-ri) var(--hc-ri) 999px; }
+.hc-root .hc-item:last-child > button{ border-radius: var(--hc-ri) var(--hc-full) var(--hc-full) var(--hc-ri); }
+.hc-root button.hc-launcher{ padding-block: 0; padding-inline: .95rem 1.05rem; gap: .55rem; white-space: nowrap; border-radius: var(--hc-full); }
+.hc-root[data-open="true"] button.hc-launcher{ border-radius: var(--hc-full) var(--hc-ri) var(--hc-ri) var(--hc-full); }
 
 /* ── the border: outer border + inner ring + inner glow (same on all three buttons) ── */
 html .hc-root button.hc-launcher, html .hc-root .hc-item > button{
@@ -104,7 +108,8 @@ html .hc-root button.hc-launcher:hover, html .hc-root .hc-item > button:hover{
 /* the launcher is tinted while the row is open */
 html .hc-root[data-open="true"] button.hc-launcher{ border-color: var(--hc-bd-on) !important; }
 
-/* the two logos inside the launcher swap places: the pair dissolves, the fold-back arrow dissolves in */
+/* the logo slot of the launcher: the two logos swap places inside it (the pair dissolves, the fold-back arrow dissolves in) */
+.hc-logo{ position: relative; display: block; flex: none; width: 1.15rem; height: 1.15rem; }
 .hc-ico{
   position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
   opacity: 0; transform: rotate(-60deg) scale(.5); filter: blur(4px);
@@ -124,8 +129,8 @@ const itemStyle = (inMs: number, outMs: number, x: string) =>
   ({ '--hc-in': `${inMs}ms`, '--hc-out': `${outMs}ms`, '--hc-x': x }) as CSSProperties
 
 /**
- * One launcher button in the hero (just the Cursor and Morph logos). Clicking it opens the Cursor and Morph buttons
- * sideways out of it, so the page shows a single quiet button until the person asks for the controls.
+ * One launcher button in the hero: the Cursor and Morph logos with the word "Customization" beside them. Clicking it opens
+ * the Cursor and Morph buttons sideways out of it, so the page shows a single quiet button until the person asks for the controls.
  */
 export default function HeroControls({ cursorEnabled, onCursorToggle }: HeroControlsProps) {
   const [open, setOpen] = useState(false)
@@ -182,25 +187,28 @@ export default function HeroControls({ cursorEnabled, onCursorToggle }: HeroCont
         ref={launcherRef}
         type="button"
         data-cursor-hide
-        aria-label="Cursor and morph settings"
+        aria-label="Customization: cursor and morph settings"
         aria-expanded={open}
         aria-controls={trayId}
-        title="Cursor & Morph"
+        title="Customization"
         onClick={toggle}
-        className="hc-launcher cursor-toggle-glide btn btn-ghost pointer-events-auto relative z-10 inline-flex h-10 w-10 shrink-0 items-center justify-center border border-white/15 p-0 backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70"
+        className="hc-launcher cursor-toggle-glide btn btn-ghost pointer-events-auto relative z-10 inline-flex shrink-0 items-center justify-center border border-white/15 text-xs font-medium backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70"
       >
-        {/* both logos in one: the cursor arrow and the morphing (dashed) square */}
-        <span className="hc-ico" data-show={!open} aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[1.15rem] w-[1.15rem]">
-            <path d="M5 3.5v17l5-4.5 3.2 4.5 2.2-1.6-3.1-4.5H19L5 3.5Z" transform="translate(1 1) scale(.62)" vectorEffect="non-scaling-stroke" />
-            <rect x="12.5" y="12.5" width="8.5" height="8.5" rx="2.4" strokeDasharray="2.2 2.4" />
-          </svg>
+        {/* both logos in one: the cursor arrow and the morphing (dashed) square. Open: they swap for the fold-back arrow */}
+        <span className="hc-logo" aria-hidden="true">
+          <span className="hc-ico" data-show={!open}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="h-[1.15rem] w-[1.15rem]">
+              <path d="M5 3.5v17l5-4.5 3.2 4.5 2.2-1.6-3.1-4.5H19L5 3.5Z" transform="translate(1 1) scale(.62)" vectorEffect="non-scaling-stroke" />
+              <rect x="12.5" y="12.5" width="8.5" height="8.5" rx="2.4" strokeDasharray="2.2 2.4" />
+            </svg>
+          </span>
+          <span className="hc-ico" data-show={open}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-[1.1rem] w-[1.1rem]">
+              <path d="m14.5 6-6 6 6 6" />
+            </svg>
+          </span>
         </span>
-        <span className="hc-ico" data-show={open} aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-[1.1rem] w-[1.1rem]">
-            <path d="m14.5 6-6 6 6 6" />
-          </svg>
-        </span>
+        <span>Customization</span>
       </button>
 
       <div id={trayId} role="group" aria-label="Cursor and morph settings" data-open={open} className="hc-tray">
