@@ -24,6 +24,8 @@ interface CursorSettingsProps {
 
 const PANEL_W = 320 // px
 const GAP = 10 // px between the button and the panel
+const EDGE = 12 // px kept free between the panel and the screen edge
+const PANEL_FULL_H = 560 // px, about how tall the panel is when nothing needs to scroll
 const CLOSE_MS = 220 // matches the closing transition in the CSS
 
 const ICON_PROPS = {
@@ -101,7 +103,8 @@ const CSS = `
   --cs-accent-ink: #0d0f16;
   --cs-tile: rgb(255 255 255 / .08);
   --cs-tile-on: rgb(255 255 255 / .16);
-  position: fixed; z-index: 60; box-sizing: border-box; max-height: calc(100svh - 7rem); overflow-y: auto; overscroll-behavior: contain;
+  position: fixed; z-index: 60; box-sizing: border-box; max-height: calc(100svh - 7rem); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin; scrollbar-color: var(--cs-track) transparent;
   padding: .85rem; border-radius: 1.4rem; color: var(--cs-ink);
   background: var(--cs-bg); border: 1px solid var(--cs-border);
   -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
@@ -130,6 +133,9 @@ html[data-theme="light"] .cs-panel{
 .cs-panel{ transform-origin: 0 1.25rem; transform: translateX(-12px) scale(.96); }
 .cs-panel[data-state="open"]{ opacity: 1; transform: none; pointer-events: auto; }
 .cs-panel button{ font: inherit; color: inherit; text-align: left; }
+.cs-panel::-webkit-scrollbar{ width: 8px; }
+.cs-panel::-webkit-scrollbar-track{ background: transparent; margin: .9rem 0; }
+.cs-panel::-webkit-scrollbar-thumb{ background: var(--cs-track); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 
 .cs-head{ display: flex; align-items: center; justify-content: space-between; padding: .1rem .3rem .65rem; }
 .cs-title{ font-family: var(--font-display); font-weight: 700; font-size: .95rem; letter-spacing: -.01em; }
@@ -220,6 +226,10 @@ html.lite-mode .cs-panel, html.lite-mode .cs-switch, html.lite-mode .cs-knob, ht
  *  2. the OUTER CIRCLE mode: Optimized (default), Max, Efficiency or Dot only (see lib/cursorSettings.ts)
  *
  * The panel is drawn into <body> (like the cursor itself), so no parent with overflow, filter or transform can clip or blur it.
+ *
+ * When the screen is too short for the whole panel, it stays inside the screen and scrolls internally. It carries
+ * data-lenis-prevent, otherwise the page's smooth-scroll library takes the wheel / touch and scrolls the PAGE instead
+ * (which also closed the panel, because it closes when the page scrolls away).
  */
 export default function CursorSettings({ enabled, onToggle, className = '' }: CursorSettingsProps) {
   const mode = useCursorMode()
@@ -237,7 +247,7 @@ export default function CursorSettings({ enabled, onToggle, className = '' }: Cu
   const [open, setOpen] = useState(false) // what the person asked for
   const [present, setPresent] = useState(false) // the panel is in the page (kept a moment after closing, for the exit animation)
   const [shown, setShown] = useState(false) // the panel is in its open look (drives the CSS transition)
-  const [pos, setPos] = useState({ left: 12, top: 12, width: PANEL_W })
+  const [pos, setPos] = useState({ left: 12, top: 12, width: PANEL_W, maxHeight: 480 })
 
   const close = useCallback((returnFocus: boolean) => {
     setOpen(false)
@@ -255,12 +265,18 @@ export default function CursorSettings({ enabled, onToggle, className = '' }: Cu
     if (t) {
       const r = t.getBoundingClientRect()
       const vw = window.innerWidth
+      const vh = window.innerHeight
       const width = Math.min(PANEL_W, vw - 24)
+      // Start level with the row, but slide up far enough that a full-height panel still fits on screen
+      const want = Math.min(PANEL_FULL_H, vh - 2 * EDGE)
+      const top = Math.round(Math.max(EDGE, Math.min(r.top, vh - want - EDGE)))
       setPos({
         // beside the row (to its right), so it never covers the list
         left: Math.round(Math.max(12, Math.min(r.right + GAP, vw - width - 12))),
-        top: Math.round(Math.max(12, Math.min(r.top, window.innerHeight - 200))),
+        top,
         width,
+        // whatever does not fit scrolls INSIDE the panel
+        maxHeight: Math.max(160, vh - top - EDGE),
       })
     }
     scrollAt.current = window.scrollY
@@ -403,9 +419,10 @@ export default function CursorSettings({ enabled, onToggle, className = '' }: Cu
               role="dialog"
               aria-label="Cursor settings"
               data-cursor-hide
+              data-lenis-prevent
               data-state={shown ? 'open' : 'closed'}
               className="cs-panel"
-              style={{ left: pos.left, top: pos.top, width: pos.width }}
+              style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight }}
               onKeyDown={onPanelKeyDown}
             >
               <div className="cs-head">
