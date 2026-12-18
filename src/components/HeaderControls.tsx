@@ -56,12 +56,12 @@ export default function HeaderControls({ children }: HeaderControlsProps) {
   }, [open])
 
   // Nothing to open: just the Theme button
-  if (count === 0) return <ThemeToggle className="hdr-btn" />
+  if (count === 0) return <ThemeToggle className="hdr-btn" compact />
 
   return (
     <div ref={rootRef} data-open={open} className="hcx-root relative w-max">
       <div className="header-toggle-pair flex items-center">
-        <ThemeToggle className="hdr-btn" />
+        <ThemeToggle className="hdr-btn" compact />
 
         <button
           ref={launcherRef}
@@ -89,7 +89,7 @@ export default function HeaderControls({ children }: HeaderControlsProps) {
               </svg>
             </span>
           </span>
-          <span className="font-medium tracking-wide">Options</span>
+          <span className="hcx-label font-medium tracking-wide">Options</span>
         </button>
       </div>
 
