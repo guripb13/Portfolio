@@ -24,6 +24,7 @@
      - The pill's body is a fixed cool glass tint (--ng-body-*), not something borrowed from what is behind it, so it
        looks the same at rest, while it moves, and inside a View Transition capture.
      - The halo under the border ring no longer swells with --transit-surge, so it cannot tint the inside of the pill.
+     - The white rim light at the left and right ends of the pill is switched off (section 4b).
      - Dense fallbacks for no backdrop-filter and prefers-reduced-transparency.
 
    Same rules as liquid-glass.css: every backdrop-filter is written "-webkit-backdrop-filter" FIRST.
@@ -110,6 +111,17 @@ html .nav-shape-halo {
 html .nav-shape,
 html .nav-shape.is-moving {
   will-change: auto;
+}
+
+
+/* ───────── 4b · No white glow at the ends of the pill ─────────
+   liquid-glass.css paints a specular rim on .nav-shape-ring::after: a 118deg gradient that is bright white at the two
+   ends of the capsule (78% / 60% in dark mode, 90% / 70% in light mode). Clipped to the border ring, it showed as a
+   white glow on the left and right sides of the nav. It is switched off here in both themes. The coloured border ring,
+   the glass body and the shadow are not touched. Delete this block to bring the rim back. */
+html .nav-shape-ring::after,
+html[data-theme="light"] .nav-shape-ring::after {
+  display: none;
 }
 
 
