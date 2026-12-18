@@ -657,10 +657,26 @@ html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel n
   }
 }
 
-/* Lite mode: no sweep, static sheen */
+/* Lite mode: no sweep, static sheen — the same set the reduced-motion block below forces on the OS setting */
+html.lite-mode .btn,
+html.lite-mode .btn::before,
+html.lite-mode .btn::after,
+html.lite-mode button[aria-label="Back to top"]:not(.top-btn),
+html.lite-mode button[aria-label="Back to top"]:not(.top-btn)::before,
+html.lite-mode button[aria-label="Back to top"]:not(.top-btn)::after,
+html.lite-mode button.cert-arrow::before,
+html.lite-mode button.cert-arrow::after,
+html.lite-mode header nav[aria-label="Primary"] a::before,
+html.lite-mode #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button::before {
+  transition-duration: 0s !important;
+}
 html.lite-mode .btn::after,
 html.lite-mode button[aria-label="Back to top"]:not(.top-btn)::after,
-html.lite-mode button.cert-arrow::after { transition: none; background-position: 0% 0, 0 0; }
+html.lite-mode button.cert-arrow::after { background-position: 0% 0, 0 0; }
+html.lite-mode #project-viewer-modal .pv-header button.glass-pill:hover,
+html.lite-mode #project-viewer-modal .pv-cred a.glass-pill:hover,
+html.lite-mode[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill:hover,
+html.lite-mode[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:hover { background-position: 100% 0, 0 0, 0 0, 0 0; }
 
 /* Reduced motion: keep the look, drop the movement */
 @media (prefers-reduced-motion: reduce) {
@@ -809,6 +825,8 @@ html[data-theme="light"] #work [data-card]::before {
   html .glass:not(.glass-pill):not(nav):hover,
   html[data-theme="light"] .glass:not(.glass-pill):not(nav):hover { background-position: 100% 0, 0 0, 0 0; }
 }
+html.lite-mode .glass:not(.glass-pill):not(nav) { transition-duration: 0s !important; }
+html.lite-mode .glass:not(.glass-pill):not(nav):hover { background-position: 100% 0, 0 0, 0 0; }
 @media (forced-colors: active) {
   .glass:not(.glass-pill):not(nav)::after,
   #work [data-card]::before,
