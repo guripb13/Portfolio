@@ -25,6 +25,8 @@ interface CursorSettingsProps {
 const PANEL_W = 320 // px
 const GAP = 10 // px between the button and the panel
 const CLOSE_MS = 220 // matches the closing transition in the CSS
+const EDGE_MARGIN = 12 // px kept clear of every viewport edge
+const MIN_PANEL_HEIGHT = 160 // px: never shrink the scrollable area below this, even on a very short screen
 
 const ICON_PROPS = {
   viewBox: '0 0 24 24',
@@ -82,12 +84,16 @@ const MODES: Record<CursorMode, { label: string; desc: string; isDefault?: boole
  * Colours: the panel is NEUTRAL (dark graphite in the dark theme, soft white-grey in the light theme). It has no blue of its own:
  * the surfaces, the selected option, the icon tiles, the status pill, the switch and the radio dots all use plain white / ink tints.
  * Only the keyboard focus ring keeps the site's accent, so it stays easy to see.
+ *
+ * --cs-bg / --cs-border / the backdrop-filter below are pulled from the same --tg-panel-* / --tg-border* tokens the rest of the
+ * site's glass (buttons, nav, content boxes) uses, with a plain fallback for each in case transparent-glass.css is ever skipped.
+ * That keeps this panel's glass reading exactly like the rest of the site instead of its own, more opaque, one-off value.
  */
 const CSS = `
 .cs-panel{
-  --cs-bg: linear-gradient(180deg, rgb(255 255 255 / .07) 0%, rgb(255 255 255 / .03) 100%), rgb(15 17 23 / .84);
-  --cs-border: rgb(255 255 255 / .14);
-  --cs-edge: rgb(255 255 255 / .22);
+  --cs-bg: linear-gradient(180deg, var(--tg-panel-cap, rgb(255 255 255 / .1)) 0%, rgb(255 255 255 / 0) 40%), var(--tg-panel-fill, rgb(255 255 255 / .06));
+  --cs-border: var(--tg-border, rgb(255 255 255 / .14));
+  --cs-edge: var(--tg-border-hover, rgb(255 255 255 / .22));
   --cs-shadow: 0 28px 64px -14px rgb(0 0 0 / .65), 0 8px 24px rgb(0 0 0 / .35);
   --cs-ink: var(--color-frost);
   --cs-dim: var(--color-mist);
@@ -104,7 +110,7 @@ const CSS = `
   position: fixed; z-index: 60; box-sizing: border-box; max-height: calc(100svh - 7rem); overflow-y: auto; overscroll-behavior: contain;
   padding: .85rem; border-radius: 1.4rem; color: var(--cs-ink);
   background: var(--cs-bg); border: 1px solid var(--cs-border);
-  -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--tg-panel-blur, 30px)) saturate(150%); backdrop-filter: blur(var(--tg-panel-blur, 30px)) saturate(150%);
   box-shadow: var(--cs-shadow), inset 0 1px 0 var(--cs-edge);
   font-size: .8125rem; line-height: 1.4; text-align: left;
   transform-origin: 2rem 100%;
@@ -112,9 +118,9 @@ const CSS = `
   transition: opacity .22s ease, transform .32s cubic-bezier(.16, 1, .3, 1);
 }
 html[data-theme="light"] .cs-panel{
-  --cs-bg: linear-gradient(180deg, rgb(255 255 255 / .98) 0%, rgb(245 247 251 / .96) 100%);
-  --cs-border: rgb(15 23 42 / .14);
-  --cs-edge: rgb(255 255 255 / .95);
+  --cs-bg: linear-gradient(180deg, var(--tg-panel-cap, rgb(255 255 255 / .6)) 0%, rgb(255 255 255 / 0) 40%), var(--tg-panel-fill, rgb(255 255 255 / .4));
+  --cs-border: var(--tg-border, rgb(15 23 42 / .14));
+  --cs-edge: var(--tg-border-hover, rgb(255 255 255 / .95));
   --cs-shadow: 0 28px 60px -16px rgb(15 23 42 / .28), 0 8px 22px rgb(15 23 42 / .1);
   --cs-line: rgb(15 23 42 / .1);
   --cs-chip: rgb(15 23 42 / .035);
@@ -237,7 +243,9 @@ export default function CursorSettings({ enabled, onToggle, className = '' }: Cu
   const [open, setOpen] = useState(false) // what the person asked for
   const [present, setPresent] = useState(false) // the panel is in the page (kept a moment after closing, for the exit animation)
   const [shown, setShown] = useState(false) // the panel is in its open look (drives the CSS transition)
-  const [pos, setPos] = useState({ left: 12, top: 12, width: PANEL_W })
+  // maxHeight travels with left/top/width: whatever vertical room is actually left below the panel's chosen top,
+  // so the row list can always be reached by scrolling inside the panel instead of running off the bottom of the screen.
+  const [pos, setPos] = useState({ left: 12, top: 12, width: PANEL_W, maxHeight: 400 })
 
   const close = useCallback((returnFocus: boolean) => {
     setOpen(false)
@@ -255,12 +263,19 @@ export default function CursorSettings({ enabled, onToggle, className = '' }: Cu
     if (t) {
       const r = t.getBoundingClientRect()
       const vw = window.innerWidth
-      const width = Math.min(PANEL_W, vw - 24)
+      const vh = window.innerHeight
+      const width = Math.min(PANEL_W, vw - EDGE_MARGIN * 2)
+      const top = Math.round(Math.max(EDGE_MARGIN, Math.min(r.top, vh - 200)))
       setPos({
         // beside the row (to its right), so it never covers the list
-        left: Math.round(Math.max(12, Math.min(r.right + GAP, vw - width - 12))),
-        top: Math.round(Math.max(12, Math.min(r.top, window.innerHeight - 200))),
+        left: Math.round(Math.max(EDGE_MARGIN, Math.min(r.right + GAP, vw - width - EDGE_MARGIN))),
+        top,
         width,
+        // Whatever room is left between `top` and the bottom edge, minus a clear margin. Without this the panel could
+        // be taller than the space actually below it (its CSS max-height assumes the panel starts near the top of the
+        // screen), so the bottom rows - Optimized / Max / Efficiency / Dot only - would run past the viewport with no
+        // way to scroll down to them.
+        maxHeight: Math.max(MIN_PANEL_HEIGHT, vh - top - EDGE_MARGIN),
       })
     }
     scrollAt.current = window.scrollY
@@ -405,7 +420,7 @@ export default function CursorSettings({ enabled, onToggle, className = '' }: Cu
               data-cursor-hide
               data-state={shown ? 'open' : 'closed'}
               className="cs-panel"
-              style={{ left: pos.left, top: pos.top, width: pos.width }}
+              style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight }}
               onKeyDown={onPanelKeyDown}
             >
               <div className="cs-head">
