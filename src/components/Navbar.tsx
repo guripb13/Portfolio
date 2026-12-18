@@ -25,9 +25,8 @@ const SECTION_ORDER = ['top', ...links.map((l) => l.id)]
 /**
  * Transition style of the full-screen veil while the page glides to a section:
  *  - 'blur'  : the original strong blur, used when moving to a neighbouring section (About ↔ Work ↔ Experience ↔ Contact)
- *  - 'glass' : fallback for a skipped section on browsers without View Transitions: a touch of blur and a fade through
- *              the page's own background colour (never white on the dark theme)
- *  - 'dissolve': lightweight fallback for moving to or from Home: a near-transparent page-colour fade with no blur.
+ *  - 'glass' : fallback for a skipped section on browsers without View Transitions: a brief, low-radius blur
+ *  - 'dissolve': lightweight fallback for moving to or from Home: an even subtler blur without a color wash.
  *
  * When a section is skipped and the browser supports View Transitions, the page does NOT use the veil at all: the browser
  * snapshots the current view, cuts to the destination and cross-dissolves the two real views (see MORPH_* below).
@@ -543,30 +542,10 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
 
     // Increase blur radius in fine increments through neighbouring and glass transitions.
     const blurPx = Math.round(progress * maxBlurPx * 10) / 10
-    const isLight = document.documentElement.getAttribute('data-theme') === 'light'
-    const p = Math.round(progress * 100) / 100
 
-    let filterVal: string
-    let tint: string
-    let sheen: string
-    if (mode === 'glass') {
-      // Covers the cut to the destination with the page's own background colour (near-black in dark mode, soft white
-      // only in light mode), so nothing ever glows white on the dark theme.
-      filterVal = `blur(${blurPx}px)`
-      tint = isLight ? `rgba(238, 242, 251, ${(p * 0.6).toFixed(3)})` : `rgba(5, 6, 13, ${(p * 0.6).toFixed(3)})`
-      sheen = 'none'
-    } else if (mode === 'dissolve') {
-      filterVal = 'none'
-      tint = isLight
-        ? `rgba(238, 242, 251, ${(p * 0.42).toFixed(3)})`
-        : `rgba(5, 6, 13, ${(p * 0.42).toFixed(3)})`
-      sheen = 'none'
-    } else {
-      filterVal = `blur(${blurPx}px)`
-      // Light mode: blur only, no dark tint. Dark mode: keep the original dark tint.
-      tint = isLight ? 'transparent' : `rgba(0, 0, 0, ${(Math.round(progress * 10) / 100).toFixed(2)})`
-      sheen = 'none'
-    }
+    const filterVal = `blur(${blurPx}px)`
+    const tint = 'transparent'
+    const sheen = 'none'
     const veilState = `${mode}|${filterVal}|${tint}|${sheen}`
     if (lastVeil.current === veilState) return
     lastVeil.current = veilState
@@ -1113,14 +1092,13 @@ export default function Navbar({ isHidden = false }: NavbarProps) {
       return
     }
 
-    // The no-View-Transitions fallback cuts while lightly covered. Home uses a blur-free colour dissolve;
-    // skipped sections use a very short, subdued glass fade.
+    // The no-View-Transitions fallback cuts beneath a short blur veil, without tinting translucent controls.
     const duration =
       mode === 'dissolve' ? 0.42
       : mode === 'glass' ? GLASS_MORPH_DURATION
       : clamp(0.5 + screenHops * 0.14, MIN_DURATION, MAX_DURATION)
     const maxBlur =
-      mode === 'dissolve' ? 0
+      mode === 'dissolve' ? 1
       : mode === 'glass' ? GLASS_MORPH_BLUR
       : clamp(1.5 + screenHops * 0.8, 2, 4.5)
     const fade = Math.min(0.5, duration * 0.4) // fade in and out of the blur: a share of the glide, so short glides stay quick

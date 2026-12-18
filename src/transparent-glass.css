@@ -466,29 +466,35 @@ button.cert-arrow::after {
 }
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --lg-nav-tint: rgb(30 36 58 / .95);
-    --lg-ghost-tint: rgb(26 32 52 / .9);
-    --lg-icon-tint: rgb(14 20 40 / .85);
-    --tg-fill: rgb(26 32 52 / .9);
-    --tg-fill-hover: rgb(34 42 66 / .94);
-    --tg-box-fill: rgb(20 28 52 / .9);
-    --tg-p-fill: rgb(30 96 220 / .94);
-    --tg-p-fill-hover: rgb(24 80 190 / .96);
-    --tg-panel-fill: rgb(15 17 23 / .92);
-    --tg-chip-fill: rgb(40 48 74 / .9);
-    --tg-chip-fill-hover: rgb(50 60 90 / .92);
+    --lg-nav-tint: rgb(30 36 58);
+    --lg-ghost-tint: rgb(26 32 52);
+    --lg-icon-tint: rgb(14 20 40);
+    --tg-fill: rgb(26 32 52);
+    --tg-fill-hover: rgb(34 42 66);
+    --tg-box-fill: rgb(20 28 52);
+    --tg-p-fill: rgb(30 96 220);
+    --tg-p-fill-hover: rgb(24 80 190);
+    --tg-panel-fill: rgb(15 17 23);
+    --tg-chip-fill: rgb(40 48 74);
+    --tg-chip-fill-hover: rgb(50 60 90);
   }
   html[data-theme="light"] {
-    --lg-nav-tint: rgb(246 249 255 / .96);
-    --lg-ghost-tint: rgb(250 252 255 / .94);
-    --lg-icon-tint: rgb(255 255 255 / .92);
-    --tg-fill: rgb(250 252 255 / .94);
-    --tg-fill-hover: rgb(255 255 255 / .98);
-    --tg-box-fill: rgb(246 249 255 / .94);
-    --tg-p-fill: rgb(219 232 255 / .96);
-    --tg-p-fill-hover: rgb(205 222 252 / .98);
-    --tg-panel-fill: rgb(245 247 251 / .96);
-    --tg-chip-fill: rgb(236 242 253 / .94);
-    --tg-chip-fill-hover: rgb(226 236 252 / .97);
+    --lg-nav-tint: rgb(246 249 255);
+    --lg-ghost-tint: rgb(250 252 255);
+    --lg-icon-tint: rgb(255 255 255);
+    --tg-fill: rgb(250 252 255);
+    --tg-fill-hover: rgb(255 255 255);
+    --tg-box-fill: rgb(246 249 255);
+    --tg-p-fill: rgb(219 232 255);
+    --tg-p-fill-hover: rgb(205 222 252);
+    --tg-panel-fill: rgb(245 247 251);
+    --tg-chip-fill: rgb(236 242 253);
+    --tg-chip-fill-hover: rgb(226 236 252);
+  }
+  html *,
+  html *::before,
+  html *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 }
