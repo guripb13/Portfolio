@@ -18,9 +18,47 @@ interface HeroControlsProps {
  * Joined look (a split button): once open, the launcher and the two buttons form ONE row of equal height.
  * Only the two outer ends are full pills. Every edge where two buttons meet has a small radius, with a thin gap in between.
  * Closed, the launcher is a plain round button again (its radius animates between the two shapes).
+ *
+ * Border: every button has the same double edge, an outer 1px border plus an INNER ring and a soft inner glow, with a bright
+ * top edge (the look of the Theme / Animations buttons). The look comes from the --hc-* variables below (dark and light).
+ * The light theme forces .btn-ghost colours with !important, so these rules use !important and a higher specificity.
  */
 const CSS = `
-.hc-root{ --hc-ri: .72rem; --hc-gap: .2rem; }
+.hc-root{
+  --hc-ri: .9rem; --hc-gap: .18rem;
+  --hc-bd: rgb(255 255 255 / .17);
+  --hc-bd-h: rgb(255 255 255 / .34);
+  --hc-bd-on: rgb(125 180 255 / .55);
+  --hc-bg: linear-gradient(180deg, rgb(255 255 255 / .11) 0%, rgb(255 255 255 / .04) 100%);
+  --hc-bg-h: linear-gradient(180deg, rgb(255 255 255 / .17) 0%, rgb(255 255 255 / .07) 100%);
+  --hc-sh:
+    inset 0 1px 0 rgb(255 255 255 / .28),
+    inset 0 0 0 1px rgb(255 255 255 / .05),
+    inset 0 0 14px -2px rgb(125 180 255 / .16),
+    0 8px 22px -10px rgb(0 0 0 / .55);
+  --hc-sh-h:
+    inset 0 1px 0 rgb(255 255 255 / .36),
+    inset 0 0 0 1px rgb(255 255 255 / .08),
+    inset 0 0 16px -2px rgb(125 180 255 / .26),
+    0 10px 24px -10px rgb(0 0 0 / .6);
+}
+html[data-theme="light"] .hc-root{
+  --hc-bd: rgb(37 99 235 / .18);
+  --hc-bd-h: rgb(37 99 235 / .36);
+  --hc-bd-on: rgb(37 99 235 / .5);
+  --hc-bg: linear-gradient(180deg, rgb(255 255 255 / .97) 0%, rgb(230 239 255 / .93) 100%);
+  --hc-bg-h: linear-gradient(180deg, rgb(255 255 255 / 1) 0%, rgb(222 235 255 / .96) 100%);
+  --hc-sh:
+    inset 0 1px 0 rgb(255 255 255 / 1),
+    inset 0 0 0 1px rgb(255 255 255 / .85),
+    inset 0 0 14px -2px rgb(59 130 246 / .22),
+    0 8px 20px -10px rgb(37 99 235 / .3);
+  --hc-sh-h:
+    inset 0 1px 0 rgb(255 255 255 / 1),
+    inset 0 0 0 1px rgb(255 255 255 / .9),
+    inset 0 0 16px -2px rgb(59 130 246 / .32),
+    0 10px 24px -10px rgb(37 99 235 / .4);
+}
 
 .hc-tray{
   position: absolute; left: calc(100% + var(--hc-gap)); top: 50%; width: max-content; white-space: nowrap;
@@ -44,16 +82,27 @@ const CSS = `
 }
 
 /* ── the joined row: same height, small radius on every inner edge, full pill on the two outer ends ── */
-.hc-root .hc-launcher, .hc-root .hc-item > button{ box-sizing: border-box; height: 2.5rem; }
+.hc-root button.hc-launcher, .hc-root .hc-item > button{ box-sizing: border-box; height: 2.5rem; }
 .hc-root .hc-item > button{ padding-block: 0; padding-inline: .95rem; border-radius: var(--hc-ri); }
 .hc-root .hc-item:last-child > button{ border-radius: var(--hc-ri) 999px 999px var(--hc-ri); }
-.hc-root .hc-launcher{
-  border-radius: 999px;
-  transition:
-    border-radius .6s cubic-bezier(.16, 1, .3, 1),
-    background-color .2s ease, border-color .2s ease, color .2s ease, box-shadow .2s ease;
+.hc-root button.hc-launcher{ border-radius: 999px; }
+.hc-root[data-open="true"] button.hc-launcher{ border-radius: 999px var(--hc-ri) var(--hc-ri) 999px; }
+
+/* ── the border: outer border + inner ring + inner glow (same on all three buttons) ── */
+html .hc-root button.hc-launcher, html .hc-root .hc-item > button{
+  border-style: solid; border-width: 1px;
+  border-color: var(--hc-bd) !important;
+  background: var(--hc-bg) !important;
+  box-shadow: var(--hc-sh) !important;
+  transition: border-color .2s ease, box-shadow .25s ease, color .2s ease, border-radius .6s cubic-bezier(.16, 1, .3, 1);
 }
-.hc-root[data-open="true"] .hc-launcher{ border-radius: 999px var(--hc-ri) var(--hc-ri) 999px; }
+html .hc-root button.hc-launcher:hover, html .hc-root .hc-item > button:hover{
+  border-color: var(--hc-bd-h) !important;
+  background: var(--hc-bg-h) !important;
+  box-shadow: var(--hc-sh-h) !important;
+}
+/* the launcher is tinted while the row is open */
+html .hc-root[data-open="true"] button.hc-launcher{ border-color: var(--hc-bd-on) !important; }
 
 /* the two logos inside the launcher swap places: the pair dissolves, the fold-back arrow dissolves in */
 .hc-ico{
@@ -64,9 +113,9 @@ const CSS = `
 .hc-ico[data-show="true"]{ opacity: 1; transform: none; filter: none; }
 
 @media (prefers-reduced-motion: reduce){
-  .hc-item, .hc-tray[data-open="true"] .hc-item, .hc-ico, .hc-root .hc-launcher{ transition-duration: 0s !important; transition-delay: 0s !important; }
+  .hc-item, .hc-tray[data-open="true"] .hc-item, .hc-ico, html .hc-root button.hc-launcher{ transition-duration: 0s !important; transition-delay: 0s !important; }
 }
-html.lite-mode .hc-item, html.lite-mode .hc-tray[data-open="true"] .hc-item, html.lite-mode .hc-ico, html.lite-mode .hc-root .hc-launcher{
+html.lite-mode .hc-item, html.lite-mode .hc-tray[data-open="true"] .hc-item, html.lite-mode .hc-ico, html.lite-mode .hc-root button.hc-launcher{
   transition-duration: 0s !important; transition-delay: 0s !important;
 }
 `
