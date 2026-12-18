@@ -26,6 +26,7 @@
      - The halo under the border ring no longer swells with --transit-surge, so it cannot tint the inside of the pill.
      - The white rim light at the left and right ends of the pill is switched off (section 4b).
      - The gradient border is a real flowing gradient and the glow around it has a feathered, soft fall-off (4c).
+       The gradient still concentrates on the open or hovered link.
      - Dense fallbacks for no backdrop-filter and prefers-reduced-transparency.
 
    Same rules as liquid-glass.css: every backdrop-filter is written "-webkit-backdrop-filter" FIRST.
@@ -140,11 +141,17 @@ html[data-theme="light"] .nav-shape-ring::after {
       carries the mask (ring band x light-follows-the-link spotlight) and the PARENT carries the blur, with no clip and
       no mask on it, so the glow spreads past the bar and fades to nothing like real light.
 
+   THE OPEN SECTION STAYS THE STAR
+   Navbar.tsx sets --focus-opacity (0 at rest, 1 on the open or hovered link), --base-opacity (.3 at rest, .08 when a
+   link is focused), --gradient-focus-x and --gradient-radius. The bright flowing gradient belongs to the focused link
+   and the rest of the ring stays faint. So the base ring is NOT brightened here (that lit the whole bar evenly and hid
+   the open section), the glow masks fade to nothing at their far edge, and a focused link gets a small saturation and
+   brightness lift to make up for the strength that feathering takes from a small spot of light.
+
    Two layers, same markup as before
      .gemini-aura-ambient  wide bloom: a thick band, a long gaussian feather (the light "spilling" out of the bar)
      .gemini-aura-shimmer  thin edge light: a fine band, a short feather (the bar's lit edge)
-   Both still follow the hovered or active link (--gradient-focus-x / --gradient-radius) and the section-change surge
-   (--transit-surge), and their strength still comes from --aura-opacity. */
+   Their strength still comes from --aura-opacity and the section-change surge (--transit-surge). */
 
 /* the stream: a seamless flowing linear gradient. The element is two bars wide and slides by exactly one bar. */
 @keyframes ng-flow {
@@ -172,11 +179,6 @@ html .group\/nav:hover .gemini-conic-stream {
   animation-duration: 12s;
 }
 
-/* the border ring itself: a little brighter at rest so the gradient reads */
-html .gemini-conic-base {
-  opacity: calc(var(--base-opacity, .3) + .22);
-}
-
 /* the two light layers: blur on the parent, mask on the child, nothing clips the parent */
 html .gemini-aura-ambient,
 html .gemini-aura-shimmer {
@@ -190,7 +192,10 @@ html .gemini-aura-ambient {
   --ng-aura-reach: 1.3;
   --ng-aura-k: min(1, calc(var(--aura-opacity, .22) * 2.6 * (1 + (var(--transit-surge, 1) - 1) * .7)));
   inset: -14px;
-  filter: blur(calc(18px + (var(--transit-surge, 1) - 1) * 8px));
+  filter:
+    blur(calc(18px + (var(--transit-surge, 1) - 1) * 8px))
+    saturate(calc(1 + var(--focus-opacity, 0) * .3))
+    brightness(calc(1 + var(--focus-opacity, 0) * .3));
   opacity: var(--ng-aura-k);
   animation: ng-aura-breathe 6s ease-in-out infinite;
   will-change: transform, opacity;
@@ -204,24 +209,28 @@ html .gemini-aura-ambient {
 html .gemini-aura-shimmer {
   --ng-aura-reach: 1.1;
   inset: -1.5px;
-  filter: blur(calc(3px + (var(--transit-surge, 1) - 1) * 2px));
+  filter:
+    blur(calc(3px + (var(--transit-surge, 1) - 1) * 2px))
+    saturate(calc(1 + var(--focus-opacity, 0) * .25))
+    brightness(calc(1 + var(--focus-opacity, 0) * .2));
   opacity: min(1, calc(var(--aura-opacity, .22) * 3.2 * (1 + (var(--transit-surge, 1) - 1) * .6)));
 }
 
 /* the child: ring band (border-box minus content-box) intersected with the spotlight that follows the active link.
-   mask-composite lists: [spotlight intersect (content-box exclude border-box)]. The old webkit keywords are listed too. */
+   mask-composite lists: [spotlight intersect (content-box exclude border-box)]. The old webkit keywords are listed too.
+   The spotlight fades to nothing at its far edge, so away from the open link the light is gone. */
 html .gemini-aura-ambient .gemini-aura-ring,
 html .gemini-aura-shimmer .gemini-aura-ring {
   filter: none;
   border-radius: 9999px;
   -webkit-mask-image:
     radial-gradient(calc(var(--gradient-radius, 240px) * var(--ng-aura-reach, 1.2)) circle at var(--gradient-focus-x, 50%) 50%,
-      rgb(0 0 0 / 1) 0%, rgb(0 0 0 / .82) 36%, rgb(0 0 0 / .32) 68%, rgb(0 0 0 / .12) 100%),
+      rgb(0 0 0 / 1) 0%, rgb(0 0 0 / .82) 36%, rgb(0 0 0 / .32) 68%, rgb(0 0 0 / 0) 100%),
     linear-gradient(#000 0 0),
     linear-gradient(#000 0 0);
   mask-image:
     radial-gradient(calc(var(--gradient-radius, 240px) * var(--ng-aura-reach, 1.2)) circle at var(--gradient-focus-x, 50%) 50%,
-      rgb(0 0 0 / 1) 0%, rgb(0 0 0 / .82) 36%, rgb(0 0 0 / .32) 68%, rgb(0 0 0 / .12) 100%),
+      rgb(0 0 0 / 1) 0%, rgb(0 0 0 / .82) 36%, rgb(0 0 0 / .32) 68%, rgb(0 0 0 / 0) 100%),
     linear-gradient(#000 0 0),
     linear-gradient(#000 0 0);
   -webkit-mask-origin: border-box, content-box, border-box;
