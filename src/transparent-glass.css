@@ -1,0 +1,268 @@
+/* ==========================================================================
+   TRANSPARENT GLASS  ·  clear glass with a natural blur
+   --------------------------------------------------------------------------
+   Imported by src/main.tsx AFTER liquid-glass.css and header-pair.css. Un-layered, so it sits on top of both without
+   editing them. Delete the one import line in main.tsx to bring the tinted look back.
+
+   What changes
+     - The tinted, translucent fills (dark navy tints, painted blooms, near-opaque white in light mode) become a
+       nearly clear body. The glass is now the backdrop blur plus a thin rim, not a colour laid over the page.
+     - The blur is wider and its saturation natural (150%, was 190-220%), with no darkening or brightening
+       (brightness 1, was .46 / 1.1). Whatever sits behind a control is dissolved into soft colour, so the label on
+       top stays easy to read without a tint behind it.
+     - Ghost buttons, the header controls (Theme | Options, Share, the Options list), the nav bar, the floating icon
+       buttons, the project viewer pills and the content boxes all follow it.
+     - Primary (filled) buttons keep their solid accent: they are calls to action with white labels.
+
+   One knob if a label ever needs more support over a very busy photo: raise the alpha of --tg-fill,
+   --tg-box-fill or --lg-nav-tint below.
+
+   Same rules as liquid-glass.css: every backdrop-filter is written "-webkit-backdrop-filter" FIRST, and nothing here
+   sets a transform on [data-magnetic] elements.
+   ========================================================================== */
+
+
+/* ───────── 1 · Tokens ───────── */
+:root {
+  /* blur does the work: wide and natural, no darkening */
+  --lg-nav-blur: 28px;
+  --lg-nav-sat: 150%;
+  --lg-nav-bright: 1;
+  --lg-btn-blur: 20px;
+  --lg-btn-sat: 150%;
+
+  /* near-clear bodies */
+  --lg-nav-tint: rgb(255 255 255 / .05);
+  --lg-ghost-tint: rgb(255 255 255 / .04);
+  --lg-icon-tint: rgb(12 18 38 / .2);
+
+  /* ghost + header buttons */
+  --tg-fill: rgb(255 255 255 / .04);
+  --tg-fill-hover: rgb(255 255 255 / .09);
+  --tg-border: rgb(255 255 255 / .24);
+  --tg-border-hover: rgb(255 255 255 / .42);
+  --tg-text: 0 1px 8px rgb(0 0 0 / .4);
+  --tg-sh:
+    0 8px 24px -14px rgb(0 0 0 / .5),
+    inset 0 1px 0 rgb(255 255 255 / .34),
+    inset 0 0 0 1px rgb(255 255 255 / .04);
+  --tg-sh-h:
+    0 12px 28px -12px rgb(0 0 0 / .55),
+    0 0 18px -8px rgb(var(--accent) / .4),
+    inset 0 1px 0 rgb(255 255 255 / .5),
+    inset 0 0 0 1px rgb(255 255 255 / .08);
+  --tg-sh-a:
+    0 3px 8px -4px rgb(0 0 0 / .5),
+    inset 0 2px 6px rgb(0 0 0 / .26),
+    inset 0 1px 0 rgb(255 255 255 / .16);
+
+  /* content boxes (.glass: About, Experience, Contact ...) */
+  --tg-box-fill: rgb(255 255 255 / .035);
+  --tg-box-blur: 26px;
+  --tg-box-sat: 140%;
+}
+
+html[data-theme="light"] {
+  --lg-nav-sat: 150%;
+  --lg-nav-bright: 1;
+
+  --lg-nav-tint: rgb(255 255 255 / .22);
+  --lg-ghost-tint: rgb(255 255 255 / .2);
+  --lg-icon-tint: rgb(255 255 255 / .38);
+
+  --tg-fill: rgb(255 255 255 / .22);
+  --tg-fill-hover: rgb(255 255 255 / .4);
+  --tg-border: rgb(37 99 235 / .24);
+  --tg-border-hover: rgb(37 99 235 / .42);
+  --tg-text: 0 1px 0 rgb(255 255 255 / .6);
+  --tg-sh:
+    0 8px 22px -12px rgb(20 45 95 / .28),
+    inset 0 1px 0 rgb(255 255 255 / .9),
+    inset 0 0 0 1px rgb(255 255 255 / .3);
+  --tg-sh-h:
+    0 12px 26px -10px rgb(20 45 95 / .34),
+    0 0 18px -8px rgb(59 130 246 / .35),
+    inset 0 1px 0 rgb(255 255 255 / 1),
+    inset 0 0 0 1px rgb(255 255 255 / .5);
+  --tg-sh-a:
+    0 2px 6px -3px rgb(20 45 95 / .3),
+    inset 0 2px 6px rgb(20 45 95 / .18),
+    inset 0 1px 0 rgb(255 255 255 / .7);
+
+  --tg-box-fill: rgb(255 255 255 / .22);
+}
+
+/* Lite mode keeps its cheaper blur from liquid-glass.css (html.lite-mode wins over :root) */
+
+
+/* ───────── 2 · Navigation bar ─────────
+   The visible glass is .nav-shape-surface (clipped by JS to the live capsule). A faint top edge catches light; the
+   blue and pink blooms that tinted it are gone. The rim light on .nav-shape-ring::after stays. */
+.nav-shape-surface {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .16) 1.5px, rgb(255 255 255 / .05) 12px, rgb(255 255 255 / 0) 26px),
+    var(--lg-nav-tint);
+  -webkit-backdrop-filter: blur(var(--lg-nav-blur)) saturate(var(--lg-nav-sat));
+  backdrop-filter: blur(var(--lg-nav-blur)) saturate(var(--lg-nav-sat));
+}
+html[data-theme="light"] .nav-shape-surface {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .55) 1.5px, rgb(255 255 255 / .18) 12px, rgb(255 255 255 / 0) 28px),
+    var(--lg-nav-tint);
+}
+
+
+/* ───────── 3 · Ghost buttons + header controls (Theme | Options, Share, the Options list) ─────────
+   header-pair.css draws the joined Theme | Options button from its --hp-* tokens, so those are pointed at the clear
+   glass tokens; the rule list repeats header-pair.css's own selectors so it wins in both themes. */
+html .header-toggle-pair,
+html .hcx-tray,
+html[data-theme="light"] .header-toggle-pair,
+html[data-theme="light"] .hcx-tray {
+  --hp-bd: var(--tg-border);
+  --hp-bd-h: var(--tg-border-hover);
+  --hp-bg: var(--tg-fill);
+  --hp-bg-h: var(--tg-fill-hover);
+  --hp-sh: var(--tg-sh);
+  --hp-sh-h: var(--tg-sh-h);
+}
+
+html .btn.btn-ghost {
+  --lg-sh: var(--tg-sh);
+  --lg-sh-hover: var(--tg-sh-h);
+  --lg-sh-active: var(--tg-sh-a);
+  background: var(--tg-fill);
+  border-color: var(--tg-border);
+  text-shadow: var(--tg-text);
+}
+
+/* Light mode: liquid-glass.css and index.css force these with !important */
+html[data-theme="light"] .btn.btn-ghost {
+  --lg-sh: var(--tg-sh);
+  --lg-sh-hover: var(--tg-sh-h);
+  --lg-sh-active: var(--tg-sh-a);
+  background: var(--tg-fill) !important;
+  border-color: var(--tg-border) !important;
+}
+@media (hover: hover) {
+  html[data-theme="light"] .btn.btn-ghost:hover {
+    background: var(--tg-fill-hover) !important;
+    border-color: var(--tg-border-hover) !important;
+  }
+}
+
+
+/* ───────── 4 · Floating icon buttons (mobile Back to top, certificate arrows) ───────── */
+button[aria-label="Back to top"]:not(.top-btn),
+button.cert-arrow {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .12) 0%, rgb(255 255 255 / 0) 52%),
+    var(--lg-icon-tint);
+  -webkit-backdrop-filter: blur(var(--lg-btn-blur)) saturate(var(--lg-btn-sat));
+  backdrop-filter: blur(var(--lg-btn-blur)) saturate(var(--lg-btn-sat));
+}
+html[data-theme="light"] button[aria-label="Back to top"]:not(.top-btn),
+html[data-theme="light"] button.cert-arrow {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .5) 0%, rgb(255 255 255 / 0) 54%),
+    var(--lg-icon-tint) !important;
+  -webkit-backdrop-filter: blur(var(--lg-btn-blur)) saturate(var(--lg-btn-sat));
+  backdrop-filter: blur(var(--lg-btn-blur)) saturate(var(--lg-btn-sat));
+}
+
+
+/* ───────── 5 · Project viewer pills ─────────
+   Four background layers, same order as liquid-glass.css (sweep, cap, bloom, body), because its hover rules move
+   the layers by position. The blur and saturation already come from the tokens above. */
+#project-viewer-modal .pv-header button.glass-pill,
+#project-viewer-modal .pv-header > span.glass-pill,
+#project-viewer-modal .pv-cred a.glass-pill,
+#project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
+  background:
+    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .22) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(180deg, rgb(255 255 255 / .1) 0%, rgb(255 255 255 / .02) 42%, rgb(255 255 255 / 0) 52%),
+    radial-gradient(130% 230% at 0% 0%, rgb(150 190 255 / .06) 0%, transparent 60%),
+    var(--lg-nav-tint);
+}
+html[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill,
+html[data-theme="light"] #project-viewer-modal .pv-header > span.glass-pill,
+html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill,
+html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
+  background:
+    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .7) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(180deg, rgb(255 255 255 / .5) 0%, rgb(255 255 255 / .14) 46%, rgb(255 255 255 / 0) 54%),
+    radial-gradient(130% 230% at 0% 0%, rgb(120 170 255 / .08) 0%, transparent 60%),
+    var(--lg-nav-tint);
+}
+
+
+/* ───────── 6 · Content boxes (.glass boxes and the Experience cards) ─────────
+   Three background layers, same order as liquid-glass.css (sweep, cap, body). The body is nearly clear and the blur
+   is wider with a natural saturation, so text on a box reads against softened colour, not a painted tint. */
+.glass:not(.glass-pill):not(nav) {
+  background:
+    linear-gradient(105deg, rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .07) 50%, rgb(255 255 255 / 0) 58%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(180deg, rgb(255 255 255 / .08) 0%, rgb(255 255 255 / .02) 14%, rgb(255 255 255 / 0) 34%),
+    var(--tg-box-fill);
+  -webkit-backdrop-filter: blur(var(--tg-box-blur)) saturate(var(--tg-box-sat));
+  backdrop-filter: blur(var(--tg-box-blur)) saturate(var(--tg-box-sat));
+}
+html[data-theme="light"] .glass:not(.glass-pill):not(nav) {
+  background:
+    linear-gradient(105deg, rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .5) 50%, rgb(255 255 255 / 0) 58%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(180deg, rgb(255 255 255 / .45) 0%, rgb(255 255 255 / .12) 14%, rgb(255 255 255 / 0) 34%),
+    var(--tg-box-fill);
+}
+
+/* index.css paints the light-mode Experience cards near-opaque with !important */
+html[data-theme="light"] .tl-card {
+  background-color: var(--tg-box-fill) !important;
+  background-image: none !important;
+}
+@media (hover: hover) {
+  html[data-theme="light"] .tl-card:hover {
+    background-color: var(--tg-fill-hover) !important;
+    background-image: none !important;
+  }
+}
+
+
+/* ───────── 7 · Fallbacks ─────────
+   No backdrop-filter, or the person asked for less transparency: there is nothing to blur with, so the bodies
+   become dense again and the labels stay readable. */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root {
+    --lg-nav-tint: rgb(30 36 58 / .95);
+    --lg-ghost-tint: rgb(26 32 52 / .9);
+    --lg-icon-tint: rgb(14 20 40 / .85);
+    --tg-fill: rgb(26 32 52 / .9);
+    --tg-fill-hover: rgb(34 42 66 / .94);
+    --tg-box-fill: rgb(20 28 52 / .9);
+  }
+  html[data-theme="light"] {
+    --lg-nav-tint: rgb(246 249 255 / .96);
+    --lg-ghost-tint: rgb(250 252 255 / .94);
+    --lg-icon-tint: rgb(255 255 255 / .92);
+    --tg-fill: rgb(250 252 255 / .94);
+    --tg-fill-hover: rgb(255 255 255 / .98);
+    --tg-box-fill: rgb(246 249 255 / .94);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --lg-nav-tint: rgb(30 36 58 / .95);
+    --lg-ghost-tint: rgb(26 32 52 / .9);
+    --lg-icon-tint: rgb(14 20 40 / .85);
+    --tg-fill: rgb(26 32 52 / .9);
+    --tg-fill-hover: rgb(34 42 66 / .94);
+    --tg-box-fill: rgb(20 28 52 / .9);
+  }
+  html[data-theme="light"] {
+    --lg-nav-tint: rgb(246 249 255 / .96);
+    --lg-ghost-tint: rgb(250 252 255 / .94);
+    --lg-icon-tint: rgb(255 255 255 / .92);
+    --tg-fill: rgb(250 252 255 / .94);
+    --tg-fill-hover: rgb(255 255 255 / .98);
+    --tg-box-fill: rgb(246 249 255 / .94);
+  }
+}
