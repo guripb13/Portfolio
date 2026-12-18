@@ -1,5 +1,5 @@
 /* ==========================================================================
-   EMAIL + COPY  ·  the Contact section's Email button and its Copy button
+   EMAIL + COPY  ·  the Contact section's Email button and its Copy button (and Copy link on LinkedIn / GitHub)
    --------------------------------------------------------------------------
    Imported by src/components/Contact.tsx. The markup is one row:  [ Email ] [ Copy ]
 
@@ -10,15 +10,24 @@
      2. Touch and narrow screens from 640px up:  [ ✉ Email guriqbal...@gmail.com ] [ copy icon ]  (the address is in
         the button, so there is no extra line).
      3. A mouse on a wide screen (hover + fine pointer + 1024px): the Copy button is a pop-up that opens to the RIGHT of
-        the Email button, so it never covers text. When it shows is decided in lib/hoverIntent.ts (hover intent with a
-        safe triangle), not by a CSS delay. Tab to the Email link also shows it.
+        the Email button, so it never covers text. LinkedIn and GitHub get a "Copy link" pop-up UNDER the button (beside
+        it would overlap the next button). When it shows is decided in lib/hoverIntent.ts (hover intent with a safe
+        triangle), not by a CSS delay. Tab to the button also shows it.
         POPOVER_QUERY in lib/hoverIntent.ts must stay the same as the media query below.
 
+   The invisible wall
+     Between a button and its pop-up there is a gap (0.75rem to the right of Email, 0.5rem under a social button).
+     - The pop-up is closed against the WALL: the edge of the button. It grows out of the wall and never goes under
+       or over the button.
+     - A transparent bridge fills the gap exactly (::after), as wide as the gap and as tall as the button, so the
+       pointer crossing it is still "on" the pair. It takes pointer events only while the pop-up is open, and it covers
+       neither button, so it never steals a click.
+
    The pop-up's animation (same style as the Customization and Options buttons)
-     IN   it slides out of the Email button's edge while it sharpens from a soft blur, grows from a small size and
-          fades in (0.6s, expo ease-out). The label follows 0.12s later.
-     OUT  the reverse and quicker: it tucks back towards the Email button, shrinks, blurs and fades (0.2 to 0.3s).
-     At rest it carries no filter and no transform, so the glass blur of the button works normally.
+     IN   it slides out of the wall while it sharpens from a soft blur, grows from a small size and fades in
+          (0.6s, expo ease-out). The label follows 0.12s later.
+     OUT  the reverse and quicker: it goes back to the wall, shrinks, blurs and fades (0.2 to 0.3s).
+     At rest it carries no filter and no transform offset, so the glass blur of the button works normally.
      Reduced motion and Lite mode (Animations off): only a short fade.
 
    The Copy button is never display: none, so keyboards and screen readers always reach it.
@@ -99,13 +108,28 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
   .ec-note { display: none; }
 }
 
-/* ───────── A mouse on a wide screen: the Copy button is a pop-up to the right of the Email button ─────────
+/* ───────── A mouse on a wide screen: the Copy button is a pop-up beside (Email) or under (LinkedIn, GitHub) its button ─────────
    The row is only as wide as the Email button, so the Email button stays exactly centred. */
 @media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+
+  /* Two variables per direction: where the pop-up rests, and where it is when closed (against the wall).
+     Email: the pop-up is to the right, the wall is the Email button's right edge, 0.75rem from the pop-up. */
+  .ec-host {
+    --ec-rest: translate(0, -50%);
+    --ec-away: translate(-.75rem, -50%);
+    --ec-origin: left center;
+  }
+  /* LinkedIn / GitHub: the pop-up is under the button, the wall is its bottom edge, 0.5rem from the pop-up. */
+  .ec-social {
+    --ec-rest: translate(-50%, 0);
+    --ec-away: translate(-50%, -.5rem);
+    --ec-origin: top center;
+  }
+
   .ec-copy.btn {
     position: absolute;
     top: 50%;
-    left: calc(100% + .625rem);
+    left: calc(100% + .75rem);
     width: auto;
     height: 3rem;
     padding: 0 1.2rem 0 1.05rem;
@@ -114,13 +138,13 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
     font-size: .9375rem;
     font-weight: 600;
 
-    /* CLOSED (the way OUT): tucked back towards the Email button, small, soft and see-through. Not display: none, so it
-       can still be reached with Tab. A faster, steeper curve than the way in, like a drawer being pushed shut. */
+    /* CLOSED (the way OUT): back against the wall, small, soft and see-through. It never goes under or over the
+       button. Not display: none, so it can still be reached with Tab. A faster, steeper curve than the way in. */
     opacity: 0;
     pointer-events: none;
-    filter: blur(8px);
-    transform: translate(-1.5rem, -50%) scale(.82);
-    transform-origin: left center;
+    filter: blur(6px);
+    transform: var(--ec-away) scale(.82);
+    transform-origin: var(--ec-origin);
     transition:
       opacity .2s ease,
       filter .22s ease,
@@ -128,6 +152,16 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
       box-shadow var(--lg-base, .32s) var(--lg-ease, ease),
       border-color var(--lg-base, .32s) var(--lg-ease, ease),
       color var(--lg-fast, .16s) ease;
+  }
+
+  /* LinkedIn / GitHub: a little smaller, centred under the button */
+  .ec-social { position: relative; }
+  .ec-social .ec-copy.btn {
+    top: calc(100% + .5rem);
+    left: 50%;
+    height: 2.5rem;
+    padding: 0 1rem 0 .85rem;
+    font-size: .875rem;
   }
 
   /* the label comes in after the button has started to open, and leaves first */
@@ -139,14 +173,41 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
   }
   .ec-note { display: none; }
 
-  /* OPEN (the way IN): the pointer rested on the Email button (lib/hoverIntent.ts), or the Email link / Copy button has
-     keyboard focus. It slides out of the Email button's edge while it sharpens, grows and fades in. */
-  .ec-wrap[data-open="true"] .ec-copy.btn,
-  .ec-wrap:has(:focus-visible) .ec-copy.btn {
+  /* THE INVISIBLE WALL: a transparent bridge that fills the gap exactly. Closed: it does nothing (no pointer events).
+     Open: the pointer crossing the gap is still on the pair. It covers neither button. */
+  .ec-row::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    width: .75rem;
+    pointer-events: none;
+  }
+  .ec-social::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    height: .5rem;
+    pointer-events: none;
+  }
+  .ec-host[data-open="true"] .ec-row::after,
+  .ec-host:has(:focus-visible) .ec-row::after,
+  .ec-social[data-open="true"]::after,
+  .ec-social:has(:focus-visible)::after {
+    pointer-events: auto;
+  }
+
+  /* OPEN (the way IN): the pointer rested on the button (lib/hoverIntent.ts), or the button / pop-up has keyboard focus.
+     It slides out of the wall while it sharpens, grows and fades in. */
+  .ec-host[data-open="true"] .ec-copy.btn,
+  .ec-host:has(:focus-visible) .ec-copy.btn {
     opacity: 1;
     pointer-events: auto;
     filter: none;
-    transform: translate(0, -50%) scale(1);
+    transform: var(--ec-rest) scale(1);
     transition:
       opacity .32s ease,
       filter .4s ease,
@@ -155,8 +216,8 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
       border-color var(--lg-base, .32s) var(--lg-ease, ease),
       color var(--lg-fast, .16s) ease;
   }
-  .ec-wrap[data-open="true"] .ec-copy-text,
-  .ec-wrap:has(:focus-visible) .ec-copy-text {
+  .ec-host[data-open="true"] .ec-copy-text,
+  .ec-host:has(:focus-visible) .ec-copy-text {
     opacity: 1;
     transform: none;
     transition: opacity .3s ease .12s, transform .45s cubic-bezier(.16, 1, .3, 1) .12s;
@@ -166,15 +227,15 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
 /* Reduced motion: no slide, scale or blur, only a short fade. */
 @media (hover: hover) and (pointer: fine) and (min-width: 1024px) and (prefers-reduced-motion: reduce) {
   .ec-copy.btn,
-  .ec-wrap[data-open="true"] .ec-copy.btn,
-  .ec-wrap:has(:focus-visible) .ec-copy.btn {
+  .ec-host[data-open="true"] .ec-copy.btn,
+  .ec-host:has(:focus-visible) .ec-copy.btn {
     filter: none;
-    transform: translate(0, -50%);
+    transform: var(--ec-rest);
     transition: opacity .15s ease, box-shadow .2s ease, border-color .2s ease, color .16s ease;
   }
   .ec-copy-text,
-  .ec-wrap[data-open="true"] .ec-copy-text,
-  .ec-wrap:has(:focus-visible) .ec-copy-text {
+  .ec-host[data-open="true"] .ec-copy-text,
+  .ec-host:has(:focus-visible) .ec-copy-text {
     transform: none;
     transition: opacity .15s ease;
   }
@@ -188,15 +249,15 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
 /* Lite mode (the site's Animations button is off): the same, only a short fade */
 @media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
   html.lite-mode .ec-copy.btn,
-  html.lite-mode .ec-wrap[data-open="true"] .ec-copy.btn,
-  html.lite-mode .ec-wrap:has(:focus-visible) .ec-copy.btn {
+  html.lite-mode .ec-host[data-open="true"] .ec-copy.btn,
+  html.lite-mode .ec-host:has(:focus-visible) .ec-copy.btn {
     filter: none;
-    transform: translate(0, -50%);
+    transform: var(--ec-rest);
     transition: opacity .15s ease, box-shadow .2s ease, border-color .2s ease, color .16s ease;
   }
   html.lite-mode .ec-copy-text,
-  html.lite-mode .ec-wrap[data-open="true"] .ec-copy-text,
-  html.lite-mode .ec-wrap:has(:focus-visible) .ec-copy-text {
+  html.lite-mode .ec-host[data-open="true"] .ec-copy-text,
+  html.lite-mode .ec-host:has(:focus-visible) .ec-copy-text {
     transform: none;
     transition: opacity .15s ease;
   }
