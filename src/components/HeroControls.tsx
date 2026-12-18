@@ -16,7 +16,8 @@ interface HeroControlsProps {
  * At rest (open) the items carry no filter / transform, so the glass blur of the buttons works normally.
  *
  * Joined look (a split button): once open, the launcher and the two buttons form ONE row of equal height.
- * Only the two outer ends are full pills. Every edge where two buttons meet has a soft radius (--hc-ri), with a thin gap in between.
+ * Only the two outer ends are full pills. Every edge where two buttons meet has a gentle radius (--hc-ri), with a thin gap in between.
+ * It is kept small on purpose: the more rounded the touching corners, the more the buttons look like separate bubbles.
  * Closed, the launcher is a single pill with its logo and the word "Customization" (its radii animate between the two shapes).
  *
  * Radii: a pill end is written as half the button height (--hc-full), NEVER as 999px. When a 999px corner shares a side with a
@@ -29,7 +30,7 @@ interface HeroControlsProps {
  */
 const CSS = `
 .hc-root{
-  --hc-h: 2.5rem; --hc-full: 1.25rem; --hc-ri: 1.05rem; --hc-gap: .18rem;
+  --hc-h: 2.5rem; --hc-full: 1.25rem; --hc-ri: .75rem; --hc-gap: .18rem;
   --hc-bd: rgb(255 255 255 / .17);
   --hc-bd-h: rgb(255 255 255 / .34);
   --hc-bd-on: rgb(125 180 255 / .55);
@@ -85,7 +86,7 @@ html[data-theme="light"] .hc-root{
     visibility 0s linear var(--hc-in, 0ms);
 }
 
-/* ── the joined row: same height, a soft radius on every inner edge, a full pill on the two outer ends ── */
+/* ── the joined row: same height, a gentle radius on every inner edge, a full pill on the two outer ends ── */
 .hc-root button.hc-launcher, .hc-root .hc-item > button{ box-sizing: border-box; height: var(--hc-h); }
 .hc-root .hc-item > button{ padding-block: 0; padding-inline: .95rem; border-radius: var(--hc-ri); }
 .hc-root .hc-item:last-child > button{ border-radius: var(--hc-ri) var(--hc-full) var(--hc-full) var(--hc-ri); }
