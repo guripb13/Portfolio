@@ -1,0 +1,125 @@
+/* ==========================================================================
+   NAV GLASS  ·  one stable look in every state
+   --------------------------------------------------------------------------
+   Imported by src/main.tsx AFTER transparent-glass.css. Un-layered, so it wins ties over the older files without
+   editing them. Delete the one import line in main.tsx to bring the previous nav look back.
+
+   The bug this fixes
+     Click a section in the navigation bar and the pill went grey and dull for the length of the move. Reproduced in a
+     headless Chromium (light theme) and traced to two things:
+
+     1. .nav-shape-drop. A dark (#0b0d14) copy of the pill, blurred and pushed 8px down, sat UNDER the clear glass at
+        15% in light mode and 50% in dark mode. Clear glass shows what is under it, so the pill was always tinted by it.
+        On the page the bright background hid most of it. Whenever the glass could not see the page, the dark copy was
+        the only thing left under it and the pill read as a flat grey slab.
+     2. html .nav-shape.is-moving { will-change: clip-path } (index.css). While the pill stretches, will-change makes
+        .nav-shape a "backdrop root": the glass's backdrop-filter can only see what is inside .nav-shape (the drop copy
+        and the halo), never the page behind it. The same thing happens in a View Transition, which captures the header
+        on its own (html.nav-morph [data-vt="nav"] { view-transition-name }).
+
+   What this file does
+     - The shadow is now a real outside-only box-shadow (on .group/nav::before), so nothing dark sits under the glass.
+       The old .nav-shape-drop layer is switched off.
+     - will-change is dropped while the pill moves, so the glass keeps blurring the live page.
+     - The pill's body is a fixed cool glass tint (--ng-body-*), not something borrowed from what is behind it, so it
+       looks the same at rest, while it moves, and inside a View Transition capture.
+     - The halo under the border ring no longer swells with --transit-surge, so it cannot tint the inside of the pill.
+     - Dense fallbacks for no backdrop-filter and prefers-reduced-transparency.
+
+   Same rules as liquid-glass.css: every backdrop-filter is written "-webkit-backdrop-filter" FIRST.
+   ========================================================================== */
+
+
+/* ───────── 1 · Tokens ───────── */
+:root {
+  /* top specular cap: the first 1.5px is hidden under the border ring */
+  --ng-cap: rgb(255 255 255 / .18);
+  --ng-cap-mid: rgb(255 255 255 / .06);
+
+  /* the body of the glass: a very light cool tint, top to bottom */
+  --ng-body-top: rgb(190 205 255 / .035);
+  --ng-body-bottom: rgb(150 170 235 / .05);
+
+  /* the lift: outside the pill only */
+  --ng-shadow:
+    0 14px 30px -16px rgb(0 0 0 / .7),
+    0 3px 8px -3px rgb(0 0 0 / .32);
+
+  /* soft colour under the border ring; constant, never swells during a move */
+  --ng-halo: .2;
+
+  /* only set in the dense fallbacks below */
+  --ng-solid: transparent;
+}
+
+html[data-theme="light"] {
+  --ng-cap: rgb(255 255 255 / .72);
+  --ng-cap-mid: rgb(255 255 255 / .24);
+
+  --ng-body-top: rgb(150 164 210 / .09);
+  --ng-body-bottom: rgb(118 134 190 / .13);
+
+  --ng-shadow:
+    0 14px 30px -16px rgb(30 50 110 / .34),
+    0 3px 8px -3px rgb(30 50 110 / .14);
+
+  --ng-halo: .16;
+}
+
+
+/* ───────── 2 · The glass body ─────────
+   Same blur and saturation as before (from transparent-glass.css), but the fill is fixed, so it does not depend on
+   what is, or is not, visible through the glass at that moment. */
+html .nav-shape-surface,
+html[data-theme="light"] .nav-shape-surface {
+  background-color: var(--ng-solid);
+  background-image:
+    linear-gradient(180deg, var(--ng-cap) 1.5px, var(--ng-cap-mid) 12px, rgb(255 255 255 / 0) 28px),
+    linear-gradient(180deg, var(--ng-body-top), var(--ng-body-bottom));
+  -webkit-backdrop-filter: blur(var(--lg-nav-blur)) saturate(var(--lg-nav-sat));
+  backdrop-filter: blur(var(--lg-nav-blur)) saturate(var(--lg-nav-sat));
+}
+
+
+/* ───────── 3 · Nothing dark under the glass ───────── */
+
+/* the old shadow copy, which sat under the glass */
+html .nav-shape-drop {
+  display: none;
+}
+
+/* the lift, drawn OUTSIDE the pill only (a box-shadow is never painted inside its own box) */
+.group\/nav::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  box-shadow: var(--ng-shadow);
+}
+
+/* the halo under the border ring keeps one strength (index.css raises it with --transit-surge while moving) */
+html .nav-shape-halo {
+  opacity: var(--ng-halo);
+}
+
+
+/* ───────── 4 · Keep the glass connected to the page while the pill moves ─────────
+   will-change: clip-path turns .nav-shape into a backdrop root, which cuts the glass off from the page behind it.
+   The clip-path is still rewritten every frame by Navbar.tsx; only the compositing hint goes. */
+html .nav-shape,
+html .nav-shape.is-moving {
+  will-change: auto;
+}
+
+
+/* ───────── 5 · Fallbacks ─────────
+   No backdrop-filter, or the person asked for less transparency: nothing to blur with, so the body becomes dense. */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root { --ng-solid: rgb(30 36 58 / .95); }
+  html[data-theme="light"] { --ng-solid: rgb(246 249 255 / .96); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --ng-solid: rgb(30 36 58); }
+  html[data-theme="light"] { --ng-solid: rgb(246 249 255); }
+}
