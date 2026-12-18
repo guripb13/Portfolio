@@ -658,9 +658,19 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       isGliding || root.hasAttribute('data-nav-gliding') || root.hasAttribute('data-nav-highlight-dragging')
 
     /* ── magnetic pull (elements with [data-magnetic]) ── */
+    /* Invisible wall between the two top-bar buttons (Theme | Animations): the left one never pulls right and the right one
+       never pulls left, so they cannot move into each other. Everything else (up, down, away from the neighbour) stays free. */
+    const wallOf = (el: HTMLElement): 'left' | 'right' | null => {
+      const row = el.parentElement
+      if (!row || !row.classList.contains('header-toggle-pair') || row.childElementCount < 2) return null
+      if (row.firstElementChild === el) return 'right'
+      if (row.lastElementChild === el) return 'left'
+      return null
+    }
     const releaseMagnet = (el: HTMLElement) => {
       magX = magY = null
-      gsap.to(el, { x: 0, y: 0, scale: 1, duration: 0.9, ease: 'elastic.out(1,0.35)', overwrite: 'auto' })
+      // a walled button settles without the elastic overshoot, which would swing it across the wall
+      gsap.to(el, { x: 0, y: 0, scale: 1, duration: wallOf(el) ? 0.6 : 0.9, ease: wallOf(el) ? 'power3.out' : 'elastic.out(1,0.35)', overwrite: 'auto' })
     }
     const updateMagnet = () => {
       if (gliding()) {
@@ -683,7 +693,11 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
         const b = magnet.getBoundingClientRect()
         const cx = b.left + b.width / 2 - Number(gsap.getProperty(magnet, 'x'))
         const cy = b.top + b.height / 2 - Number(gsap.getProperty(magnet, 'y'))
-        magX((ptr.x - cx) * 0.3)
+        let dx = (ptr.x - cx) * 0.3
+        const wall = wallOf(magnet)
+        if (wall === 'right') dx = Math.min(0, dx) // may not move toward the button on its right
+        else if (wall === 'left') dx = Math.max(0, dx) // may not move toward the button on its left
+        magX(dx)
         magY((ptr.y - cy) * 0.3)
       }
     }
