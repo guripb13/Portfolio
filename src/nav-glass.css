@@ -25,6 +25,7 @@
        looks the same at rest, while it moves, and inside a View Transition capture.
      - The halo under the border ring no longer swells with --transit-surge, so it cannot tint the inside of the pill.
      - The white rim light at the left and right ends of the pill is switched off (section 4b).
+     - The gradient border is a real flowing gradient and the glow around it has a feathered, soft fall-off (4c).
      - Dense fallbacks for no backdrop-filter and prefers-reduced-transparency.
 
    Same rules as liquid-glass.css: every backdrop-filter is written "-webkit-backdrop-filter" FIRST.
@@ -122,6 +123,129 @@ html .nav-shape.is-moving {
 html .nav-shape-ring::after,
 html[data-theme="light"] .nav-shape-ring::after {
   display: none;
+}
+
+
+/* ───────── 4c · A real gradient border, and light that fades out softly ─────────
+   WHY THE BORDER LOOKED FLAT
+   1. .gemini-conic-stream was a rotating CONIC gradient. A conic gradient is one solid colour along every ray from its
+      centre, so across a wide, thin pill each half showed a single flat hue and the colours only met at the middle.
+      It is now a LINEAR gradient that flows along the bar, so the hue changes smoothly from one end to the other.
+      Where the browser supports it the colours are blended in oklab (no muddy greys between blue and orange); the
+      plain sRGB gradient is written first as the fallback. The ends are mirrored so the loop has no seam.
+      Navbar.tsx still speeds it up on hover: it changes the animation's playbackRate, which works for any animation
+      on a .gemini-conic-stream element.
+   2. The glow ring was blurred and masked on the SAME element. CSS applies filter first and mask second, so the mask
+      sliced the blur off in a hard edge, and the parent (overflow: hidden + a mask) clipped it again. Now the CHILD
+      carries the mask (ring band x light-follows-the-link spotlight) and the PARENT carries the blur, with no clip and
+      no mask on it, so the glow spreads past the bar and fades to nothing like real light.
+
+   Two layers, same markup as before
+     .gemini-aura-ambient  wide bloom: a thick band, a long gaussian feather (the light "spilling" out of the bar)
+     .gemini-aura-shimmer  thin edge light: a fine band, a short feather (the bar's lit edge)
+   Both still follow the hovered or active link (--gradient-focus-x / --gradient-radius) and the section-change surge
+   (--transit-surge), and their strength still comes from --aura-opacity. */
+
+/* the stream: a seamless flowing linear gradient. The element is two bars wide and slides by exactly one bar. */
+@keyframes ng-flow {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-50%, 0, 0); }
+}
+html .gemini-conic-stream {
+  top: 0;
+  left: 0;
+  width: 200%;
+  height: 100%;
+  aspect-ratio: auto;
+  transform: translate3d(0, 0, 0);
+  background-repeat: repeat-x;
+  background-size: 50% 100%;
+  background-image: linear-gradient(90deg,
+    #38bdf8 0%, #4285f4 12%, #7c3aed 24%, #ec4899 36%, #f43f5e 46%, #ff8a65 50%,
+    #f43f5e 54%, #ec4899 64%, #7c3aed 76%, #4285f4 88%, #38bdf8 100%);
+  background-image: linear-gradient(in oklab 90deg,
+    #38bdf8 0%, #4285f4 12%, #7c3aed 24%, #ec4899 36%, #f43f5e 46%, #ff8a65 50%,
+    #f43f5e 54%, #ec4899 64%, #7c3aed 76%, #4285f4 88%, #38bdf8 100%);
+  animation: ng-flow 12s linear infinite;
+}
+html .group\/nav:hover .gemini-conic-stream {
+  animation-duration: 12s;
+}
+
+/* the border ring itself: a little brighter at rest so the gradient reads */
+html .gemini-conic-base {
+  opacity: calc(var(--base-opacity, .3) + .22);
+}
+
+/* the two light layers: blur on the parent, mask on the child, nothing clips the parent */
+html .gemini-aura-ambient,
+html .gemini-aura-shimmer {
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* wide bloom */
+html .gemini-aura-ambient {
+  --ng-aura-reach: 1.3;
+  --ng-aura-k: min(1, calc(var(--aura-opacity, .22) * 2.6 * (1 + (var(--transit-surge, 1) - 1) * .7)));
+  inset: -14px;
+  filter: blur(calc(18px + (var(--transit-surge, 1) - 1) * 8px));
+  opacity: var(--ng-aura-k);
+  animation: ng-aura-breathe 6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+@keyframes ng-aura-breathe {
+  0%, 100% { opacity: calc(var(--ng-aura-k) * .78); transform: scale(1); }
+  50%      { opacity: var(--ng-aura-k);             transform: scale(1.018); }
+}
+
+/* thin edge light */
+html .gemini-aura-shimmer {
+  --ng-aura-reach: 1.1;
+  inset: -1.5px;
+  filter: blur(calc(3px + (var(--transit-surge, 1) - 1) * 2px));
+  opacity: min(1, calc(var(--aura-opacity, .22) * 3.2 * (1 + (var(--transit-surge, 1) - 1) * .6)));
+}
+
+/* the child: ring band (border-box minus content-box) intersected with the spotlight that follows the active link.
+   mask-composite lists: [spotlight intersect (content-box exclude border-box)]. The old webkit keywords are listed too. */
+html .gemini-aura-ambient .gemini-aura-ring,
+html .gemini-aura-shimmer .gemini-aura-ring {
+  filter: none;
+  border-radius: 9999px;
+  -webkit-mask-image:
+    radial-gradient(calc(var(--gradient-radius, 240px) * var(--ng-aura-reach, 1.2)) circle at var(--gradient-focus-x, 50%) 50%,
+      rgb(0 0 0 / 1) 0%, rgb(0 0 0 / .82) 36%, rgb(0 0 0 / .32) 68%, rgb(0 0 0 / .12) 100%),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0);
+  mask-image:
+    radial-gradient(calc(var(--gradient-radius, 240px) * var(--ng-aura-reach, 1.2)) circle at var(--gradient-focus-x, 50%) 50%,
+      rgb(0 0 0 / 1) 0%, rgb(0 0 0 / .82) 36%, rgb(0 0 0 / .32) 68%, rgb(0 0 0 / .12) 100%),
+    linear-gradient(#000 0 0),
+    linear-gradient(#000 0 0);
+  -webkit-mask-origin: border-box, content-box, border-box;
+  mask-origin: border-box, content-box, border-box;
+  -webkit-mask-clip: border-box, content-box, border-box;
+  mask-clip: border-box, content-box, border-box;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-composite: source-in, xor, source-over;
+  mask-composite: intersect, exclude, add;
+}
+html .gemini-aura-ambient .gemini-aura-ring { padding: 14px; }
+html .gemini-aura-shimmer .gemini-aura-ring { padding: 2.5px; }
+
+/* lite mode: same look, a cheaper blur */
+html.lite-mode .gemini-aura-ambient { filter: blur(9px); }
+html.lite-mode .gemini-aura-shimmer { filter: blur(2px); }
+
+/* reduced motion: a still gradient and a still glow */
+@media (prefers-reduced-motion: reduce) {
+  html .gemini-conic-stream { animation: none; }
+  html .gemini-aura-ambient { animation: none; opacity: var(--ng-aura-k); }
 }
 
 
