@@ -65,11 +65,25 @@ const MODES: Record<CursorMode, { label: string; desc: string; isDefault?: boole
       </svg>
     ),
   },
+  dot: {
+    label: 'Dot only',
+    desc: 'Just the centre dot. The outer circle is removed completely.',
+    icon: (
+      <svg {...ICON_PROPS}>
+        <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
 }
 
+/*
+ * Colours: the panel is NEUTRAL (dark graphite in the dark theme, soft white-grey in the light theme). It has no blue of its own:
+ * the surfaces, the selected option, the icon tiles, the status pill, the switch and the radio dots all use plain white / ink tints.
+ * Only the keyboard focus ring keeps the site's accent, so it stays easy to see.
+ */
 const CSS = `
 .cs-panel{
-  --cs-bg: linear-gradient(145deg, rgb(26 34 68 / .8) 0%, rgb(11 15 36 / .88) 100%);
+  --cs-bg: linear-gradient(180deg, rgb(255 255 255 / .07) 0%, rgb(255 255 255 / .03) 100%), rgb(15 17 23 / .84);
   --cs-border: rgb(255 255 255 / .14);
   --cs-edge: rgb(255 255 255 / .22);
   --cs-shadow: 0 28px 64px -14px rgb(0 0 0 / .65), 0 8px 24px rgb(0 0 0 / .35);
@@ -78,13 +92,17 @@ const CSS = `
   --cs-line: rgb(255 255 255 / .09);
   --cs-chip: rgb(255 255 255 / .05);
   --cs-chip-hover: rgb(255 255 255 / .09);
-  --cs-track: rgb(154 166 199 / .28);
-  --cs-on-soft: rgb(var(--accent) / .15);
-  --cs-on-line: rgb(125 180 255 / .55);
+  --cs-track: rgb(255 255 255 / .2);
+  --cs-on-soft: rgb(255 255 255 / .1);
+  --cs-on-line: rgb(255 255 255 / .42);
+  --cs-accent: rgb(236 240 248);
+  --cs-accent-ink: #0d0f16;
+  --cs-tile: rgb(255 255 255 / .08);
+  --cs-tile-on: rgb(255 255 255 / .16);
   position: fixed; z-index: 60; box-sizing: border-box; max-height: calc(100svh - 7rem); overflow-y: auto; overscroll-behavior: contain;
   padding: .85rem; border-radius: 1.4rem; color: var(--cs-ink);
   background: var(--cs-bg); border: 1px solid var(--cs-border);
-  -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
   box-shadow: var(--cs-shadow), inset 0 1px 0 var(--cs-edge);
   font-size: .8125rem; line-height: 1.4; text-align: left;
   transform-origin: 2rem 100%;
@@ -92,16 +110,20 @@ const CSS = `
   transition: opacity .22s ease, transform .32s cubic-bezier(.16, 1, .3, 1);
 }
 html[data-theme="light"] .cs-panel{
-  --cs-bg: linear-gradient(145deg, rgb(252 253 255 / .97) 0%, rgb(228 237 253 / .94) 100%);
-  --cs-border: rgb(37 99 235 / .18);
+  --cs-bg: linear-gradient(180deg, rgb(255 255 255 / .98) 0%, rgb(245 247 251 / .96) 100%);
+  --cs-border: rgb(15 23 42 / .14);
   --cs-edge: rgb(255 255 255 / .95);
-  --cs-shadow: 0 28px 60px -16px rgb(20 45 95 / .3), 0 8px 22px rgb(20 45 95 / .1);
-  --cs-line: rgb(37 99 235 / .13);
-  --cs-chip: rgb(37 99 235 / .05);
-  --cs-chip-hover: rgb(37 99 235 / .1);
-  --cs-track: rgb(75 85 116 / .3);
-  --cs-on-soft: rgb(37 99 235 / .1);
-  --cs-on-line: rgb(37 99 235 / .5);
+  --cs-shadow: 0 28px 60px -16px rgb(15 23 42 / .28), 0 8px 22px rgb(15 23 42 / .1);
+  --cs-line: rgb(15 23 42 / .1);
+  --cs-chip: rgb(15 23 42 / .035);
+  --cs-chip-hover: rgb(15 23 42 / .07);
+  --cs-track: rgb(15 23 42 / .22);
+  --cs-on-soft: rgb(15 23 42 / .07);
+  --cs-on-line: rgb(15 23 42 / .38);
+  --cs-accent: rgb(17 24 39);
+  --cs-accent-ink: #fff;
+  --cs-tile: rgb(15 23 42 / .06);
+  --cs-tile-on: rgb(15 23 42 / .12);
 }
 .cs-panel[data-state="open"]{ opacity: 1; transform: none; pointer-events: auto; }
 .cs-panel button{ font: inherit; color: inherit; text-align: left; }
@@ -110,9 +132,9 @@ html[data-theme="light"] .cs-panel{
 .cs-title{ font-family: var(--font-display); font-weight: 700; font-size: .95rem; letter-spacing: -.01em; }
 .cs-status{
   font-size: .6rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: .15rem .5rem; border-radius: 999px;
-  background: rgb(var(--accent) / .12); color: var(--color-neon-soft);
+  background: var(--cs-tile-on); color: var(--cs-ink);
 }
-.cs-status[data-on="false"]{ background: rgb(154 166 199 / .16); color: var(--cs-dim); }
+.cs-status[data-on="false"]{ background: var(--cs-tile); color: var(--cs-dim); }
 
 .cs-row{
   display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem .75rem;
@@ -127,13 +149,13 @@ html[data-theme="light"] .cs-panel{
   transition: background-color .25s ease, border-color .25s ease, box-shadow .25s ease;
 }
 .cs-switch[aria-checked="true"]{
-  background: rgb(var(--accent)); border-color: var(--cs-on-line); box-shadow: 0 0 16px -2px rgb(var(--accent) / .65);
+  background: var(--cs-accent); border-color: var(--cs-on-line);
 }
 .cs-knob{
   position: absolute; top: 50%; left: .18rem; width: 1.1rem; height: 1.1rem; margin-top: -.55rem; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); transition: transform .32s cubic-bezier(.34, 1.56, .64, 1);
+  background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); transition: transform .32s cubic-bezier(.34, 1.56, .64, 1), background-color .25s ease;
 }
-.cs-switch[aria-checked="true"] .cs-knob{ transform: translateX(1.12rem); }
+.cs-switch[aria-checked="true"] .cs-knob{ transform: translateX(1.12rem); background: var(--cs-accent-ink); box-shadow: none; }
 
 .cs-eyebrow{
   margin: .95rem .35rem .5rem; font-size: .66rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--cs-dim);
@@ -150,17 +172,17 @@ html[data-theme="light"] .cs-panel{
 .cs-opt:disabled{ cursor: default; }
 .cs-opt[aria-checked="true"]{
   background: var(--cs-on-soft); border-color: var(--cs-on-line);
-  box-shadow: inset 0 0 0 1px rgb(var(--accent) / .16), 0 0 24px -8px rgb(var(--accent) / .55);
+  box-shadow: inset 0 0 0 1px var(--cs-line);
 }
 .cs-ico{
   display: grid; place-items: center; width: 2.05rem; height: 2.05rem; border-radius: .7rem;
-  background: rgb(var(--accent) / .1); color: var(--color-neon-soft); transition: background-color .2s ease;
+  background: var(--cs-tile); color: var(--cs-ink); transition: background-color .2s ease;
 }
-.cs-opt[aria-checked="true"] .cs-ico{ background: rgb(var(--accent) / .22); }
+.cs-opt[aria-checked="true"] .cs-ico{ background: var(--cs-tile-on); }
 .cs-name{ display: flex; align-items: center; gap: .45rem; font-weight: 600; }
 .cs-def{
   font-size: .56rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; padding: .1rem .4rem; border-radius: 999px;
-  background: rgb(var(--accent) / .14); color: var(--color-neon-soft);
+  background: var(--cs-tile); color: var(--cs-dim);
 }
 .cs-desc{ display: block; margin-top: .1rem; font-size: .72rem; line-height: 1.35; color: var(--cs-dim); }
 .cs-radio{
@@ -168,10 +190,10 @@ html[data-theme="light"] .cs-panel{
   transition: border-color .2s ease;
 }
 .cs-radio::after{
-  content: ""; position: absolute; inset: 2px; border-radius: 50%; background: rgb(var(--accent));
+  content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--cs-accent);
   transform: scale(0); transition: transform .3s cubic-bezier(.34, 1.56, .64, 1);
 }
-.cs-opt[aria-checked="true"] .cs-radio{ border-color: rgb(var(--accent)); }
+.cs-opt[aria-checked="true"] .cs-radio{ border-color: var(--cs-accent); }
 .cs-opt[aria-checked="true"] .cs-radio::after{ transform: scale(1); }
 
 .cs-note{ margin: .75rem .35rem .1rem; font-size: .72rem; color: var(--cs-dim); }
@@ -192,7 +214,7 @@ html.lite-mode .cs-panel, html.lite-mode .cs-switch, html.lite-mode .cs-knob, ht
 /**
  * The Cursor button of the hero. It opens a small settings panel above itself with two controls:
  *  1. the custom cursor on / off switch
- *  2. the OUTER CIRCLE mode: Optimized (default), Max or Efficiency (see lib/cursorSettings.ts)
+ *  2. the OUTER CIRCLE mode: Optimized (default), Max, Efficiency or Dot only (see lib/cursorSettings.ts)
  *
  * The panel is drawn into <body> (like the cursor itself), so no parent with overflow, filter or transform can clip or blur it.
  */
