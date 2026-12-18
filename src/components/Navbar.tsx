@@ -4,6 +4,7 @@ import { gsap, ScrollTrigger, useGSAP } from '../lib/gsap'
 import { throttle } from '../lib/perf'
 import { BubbleSpring } from '../lib/bubbleSpring'
 import { shouldReduceMotion } from '../lib/motion'
+import { useLiteMode } from '../lib/liteMode'
 import { NAV_FIX_CSS } from './navCss'
 import { clamp, NAV_REACH, BORDER, navShapePath } from './navShape'
 import { MercuryMotion } from './mercuryMotion'
@@ -74,6 +75,8 @@ const MAX_DURATION = 0.8
  */
 export default function Navbar({ isHidden = false, customCursorEnabled = true, onCustomCursorToggle }: NavbarProps) {
   const lenis = useLenis()
+  // Animations off: the Cursor and Morph rows leave the Options list (they only matter while animations are on)
+  const animationsOn = !useLiteMode()
   const entrance = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLDivElement>(null)
   const ulRef = useRef<HTMLUListElement>(null)
@@ -1335,8 +1338,8 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
           <div className="hidden md:flex justify-start">
             <HeaderControls>
               <AnimationsToggle className="hdr-btn" />
-              <CursorSettings className="hdr-btn" enabled={customCursorEnabled} onToggle={onCustomCursorToggle} />
-              <MorphToggle className="hdr-btn" />
+              {animationsOn && <CursorSettings className="hdr-btn" enabled={customCursorEnabled} onToggle={onCustomCursorToggle} />}
+              {animationsOn && <MorphToggle className="hdr-btn" />}
             </HeaderControls>
           </div>
 
