@@ -658,19 +658,29 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       isGliding || root.hasAttribute('data-nav-gliding') || root.hasAttribute('data-nav-highlight-dragging')
 
     /* ── magnetic pull (elements with [data-magnetic]) ── */
-    /* Invisible wall between the two top-bar buttons (Theme | Animations): the left one never pulls right and the right one
-       never pulls left, so they cannot move into each other. Everything else (up, down, away from the neighbour) stays free. */
-    const wallOf = (el: HTMLElement): 'left' | 'right' | null => {
+    /* Invisible walls between neighbouring top-bar buttons, so their magnetic pull never moves one into another:
+       - Theme | Options (side by side): Theme never pulls right, Options never pulls left;
+         while the list is open Options also never pulls down into it.
+       - the Options list (stacked): a row never pulls up into the one above it, nor down into the one below it.
+       Everything else (away from the neighbour, the free axis) stays free. */
+    type Wall = { left?: boolean; right?: boolean; up?: boolean; down?: boolean }
+    const wallOf = (el: HTMLElement): Wall | null => {
       const row = el.parentElement
-      if (!row || !row.classList.contains('header-toggle-pair') || row.childElementCount < 2) return null
-      if (row.firstElementChild === el) return 'right'
-      if (row.lastElementChild === el) return 'left'
+      if (!row) return null
+      if (row.classList.contains('header-toggle-pair') && row.childElementCount > 1) {
+        const first = row.firstElementChild === el
+        const last = row.lastElementChild === el
+        const w: Wall = { right: first, left: last, down: last && el.getAttribute('aria-expanded') === 'true' }
+        return w.right || w.left ? w : null
+      }
+      if (row.classList.contains('hcx-item')) return { up: true, down: !!row.nextElementSibling }
       return null
     }
     const releaseMagnet = (el: HTMLElement) => {
       magX = magY = null
       // a walled button settles without the elastic overshoot, which would swing it across the wall
-      gsap.to(el, { x: 0, y: 0, scale: 1, duration: wallOf(el) ? 0.6 : 0.9, ease: wallOf(el) ? 'power3.out' : 'elastic.out(1,0.35)', overwrite: 'auto' })
+      const walled = !!wallOf(el)
+      gsap.to(el, { x: 0, y: 0, scale: 1, duration: walled ? 0.6 : 0.9, ease: walled ? 'power3.out' : 'elastic.out(1,0.35)', overwrite: 'auto' })
     }
     const updateMagnet = () => {
       if (gliding()) {
@@ -694,11 +704,16 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
         const cx = b.left + b.width / 2 - Number(gsap.getProperty(magnet, 'x'))
         const cy = b.top + b.height / 2 - Number(gsap.getProperty(magnet, 'y'))
         let dx = (ptr.x - cx) * 0.3
+        let dy = (ptr.y - cy) * 0.3
         const wall = wallOf(magnet)
-        if (wall === 'right') dx = Math.min(0, dx) // may not move toward the button on its right
-        else if (wall === 'left') dx = Math.max(0, dx) // may not move toward the button on its left
+        if (wall) {
+          if (wall.right) dx = Math.min(0, dx) // may not move toward the button on its right
+          if (wall.left) dx = Math.max(0, dx) // may not move toward the button on its left
+          if (wall.down) dy = Math.min(0, dy) // may not move toward the button below it
+          if (wall.up) dy = Math.max(0, dy) // may not move toward the button above it
+        }
         magX(dx)
-        magY((ptr.y - cy) * 0.3)
+        magY(dy)
       }
     }
 
