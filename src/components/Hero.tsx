@@ -1,13 +1,10 @@
 import { useRef } from 'react'
 import { gsap, useGSAP } from '../lib/gsap'
 import { resume } from '../data/resume'
-import HeroControls from './HeroControls'
 import GlassCard from './GlassCard'
 import ScatterHeading from './ScatterHeading'
 interface HeroProps {
   isAppLoaded?: boolean
-  customCursorEnabled?: boolean
-  onCustomCursorToggle?: () => void
 }
 
 /**
@@ -81,11 +78,7 @@ function Portrait({ className = '', radius, aspect = 'aspect-[4/5]', fill = fals
   )
 }
 
-export default function Hero({
-  isAppLoaded = true,
-  customCursorEnabled = true,
-  onCustomCursorToggle,
-}: HeroProps) {
+export default function Hero({ isAppLoaded = true }: HeroProps) {
   const root = useRef<HTMLElement>(null)
 
   useGSAP(() => {
@@ -112,12 +105,6 @@ export default function Hero({
         ease: 'none',
         scrollTrigger: { trigger: root.current, start: 'top top', end: '30% top', scrub: true },
       })
-      gsap.to('.cursor-toggle-scroll', {
-        opacity: 0,
-        y: -40,
-        ease: 'none',
-        scrollTrigger: { trigger: root.current, start: 'top top', end: '30% top', scrub: true },
-      })
     })
     return () => mm.revert()
   }, { scope: root, dependencies: [isAppLoaded] })
@@ -125,12 +112,6 @@ export default function Hero({
   return (
     <section id="top" ref={root} className="relative min-h-svh overflow-hidden">
       <style>{LANDSCAPE_CSS}</style>
-
-      <div className="cursor-toggle-scroll absolute bottom-6 left-5 z-20 hidden items-center gap-2 sm:left-8 md:flex lg:left-24">
-        {/* One launcher button (just the logos). Clicking it opens the Cursor button (on / off + outer circle mode) and the
-            Morph button (cards and headings morph between sections, or only dissolve) sideways out of itself. */}
-        <HeroControls cursorEnabled={customCursorEnabled} onCursorToggle={onCustomCursorToggle} />
-      </div>
 
       <div className="hero-copy relative z-10 mx-auto flex min-h-svh w-full max-w-7xl flex-col px-5 pb-[calc(env(safe-area-inset-bottom)+5rem)] pt-[calc(env(safe-area-inset-top)+4.75rem)] sm:px-8 md:grid md:items-center md:gap-8 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] md:px-12 md:pb-[clamp(4.5rem,10svh,7rem)] md:pt-[clamp(6rem,14svh,9rem)] lg:max-w-7xl lg:px-24 lg:grid-cols-[minmax(0,40rem)_auto] lg:justify-center lg:gap-10 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] xl:justify-normal xl:gap-12">
         {/* ════════════════ PHONE LAYOUT (below md) ════════════════

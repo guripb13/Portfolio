@@ -127,7 +127,7 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
       <CustomCursor enabled={customCursorEnabled} />
 
       {/* Top Fixed Sticky Navbar */}
-      <Navbar isHidden={viewerOpen || !isAppLoaded} />
+      <Navbar isHidden={viewerOpen || !isAppLoaded} customCursorEnabled={customCursorEnabled} onCustomCursorToggle={toggleCustomCursor} />
 
       {/* Keep the page in place behind the project viewer. */}
       <div
@@ -135,11 +135,7 @@ export default function App({ isAppLoaded = false }: { isAppLoaded?: boolean }) 
         style={pageHidden ? { visibility: 'hidden' } : undefined}
       >
         <main>
-          <HeroSection
-            isAppLoaded={isAppLoaded}
-            customCursorEnabled={customCursorEnabled}
-            onCustomCursorToggle={toggleCustomCursor}
-          />
+          <HeroSection isAppLoaded={isAppLoaded} />
           <AboutSection />
           <ProjectsSection onOpenProject={handleOpenProject} syncActiveIndex={carouselActiveIndex} />
           <TimelineSection />

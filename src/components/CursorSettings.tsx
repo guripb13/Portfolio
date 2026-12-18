@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -9,6 +10,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { useLiteMode } from '../lib/liteMode'
+import { OptionsOpenContext } from './HeaderControls'
 import { CURSOR_MODES, setCursorMode, useCursorMode, type CursorMode } from '../lib/cursorSettings'
 
 interface CursorSettingsProps {
@@ -16,8 +18,8 @@ interface CursorSettingsProps {
   enabled: boolean
   /** Turns the custom cursor on / off */
   onToggle?: () => void
-  /** The launcher that holds this button is folded away: the panel closes with it */
-  collapsed?: boolean
+  /** Classes of the row button, so it carries the same look as the other rows of the Options list (e.g. "hdr-btn") */
+  className?: string
 }
 
 const PANEL_W = 320 // px
@@ -125,6 +127,7 @@ html[data-theme="light"] .cs-panel{
   --cs-tile: rgb(15 23 42 / .06);
   --cs-tile-on: rgb(15 23 42 / .12);
 }
+.cs-panel{ transform-origin: 0 1.25rem; transform: translateX(-12px) scale(.96); }
 .cs-panel[data-state="open"]{ opacity: 1; transform: none; pointer-events: auto; }
 .cs-panel button{ font: inherit; color: inherit; text-align: left; }
 
@@ -212,13 +215,13 @@ html.lite-mode .cs-panel, html.lite-mode .cs-switch, html.lite-mode .cs-knob, ht
 `
 
 /**
- * The Cursor button of the hero. It opens a small settings panel above itself with two controls:
+ * The Cursor row of the Options list (top left). It opens a small settings panel beside itself with two controls:
  *  1. the custom cursor on / off switch
  *  2. the OUTER CIRCLE mode: Optimized (default), Max, Efficiency or Dot only (see lib/cursorSettings.ts)
  *
  * The panel is drawn into <body> (like the cursor itself), so no parent with overflow, filter or transform can clip or blur it.
  */
-export default function CursorSettings({ enabled, onToggle, collapsed = false }: CursorSettingsProps) {
+export default function CursorSettings({ enabled, onToggle, className = '' }: CursorSettingsProps) {
   const mode = useCursorMode()
   const lite = useLiteMode()
   const uid = useId()
@@ -234,17 +237,18 @@ export default function CursorSettings({ enabled, onToggle, collapsed = false }:
   const [open, setOpen] = useState(false) // what the person asked for
   const [present, setPresent] = useState(false) // the panel is in the page (kept a moment after closing, for the exit animation)
   const [shown, setShown] = useState(false) // the panel is in its open look (drives the CSS transition)
-  const [pos, setPos] = useState({ left: 12, bottom: 12, width: PANEL_W })
+  const [pos, setPos] = useState({ left: 12, top: 12, width: PANEL_W })
 
   const close = useCallback((returnFocus: boolean) => {
     setOpen(false)
     if (returnFocus) triggerRef.current?.focus()
   }, [])
 
-  // The launcher that holds this button folded away: the panel goes with it
+  // The Options list that holds this row folded away: the panel goes with it
+  const listOpen = useContext(OptionsOpenContext)
   useEffect(() => {
-    if (collapsed) setOpen(false)
-  }, [collapsed])
+    if (!listOpen) setOpen(false)
+  }, [listOpen])
 
   const openPanel = () => {
     const t = triggerRef.current
@@ -253,8 +257,9 @@ export default function CursorSettings({ enabled, onToggle, collapsed = false }:
       const vw = window.innerWidth
       const width = Math.min(PANEL_W, vw - 24)
       setPos({
-        left: Math.round(Math.max(12, Math.min(r.left, vw - width - 12))),
-        bottom: Math.round(window.innerHeight - r.top + GAP),
+        // beside the row (to its right), so it never covers the list
+        left: Math.round(Math.max(12, Math.min(r.right + GAP, vw - width - 12))),
+        top: Math.round(Math.max(12, Math.min(r.top, window.innerHeight - 200))),
         width,
       })
     }
@@ -365,32 +370,26 @@ export default function CursorSettings({ enabled, onToggle, collapsed = false }:
         aria-controls={open ? panelId : undefined}
         title="Cursor settings"
         onClick={() => (open ? close(false) : openPanel())}
-        className="cursor-toggle-glide btn btn-ghost pointer-events-auto items-center gap-2 border border-white/15 px-3 py-2 text-xs font-medium backdrop-blur-md transition-colors hover:border-white/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon/70"
+        className={`hero-fade btn btn-ghost pointer-events-auto backdrop-blur-md items-center gap-2 border border-white/15 hover:border-white/30 ${className}`}
       >
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
-          <path d="M5 3.5v17l5-4.5 3.2 4.5 2.2-1.6-3.1-4.5H19L5 3.5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-        </svg>
-        <span>Cursor</span>
-        <span
-          aria-hidden="true"
-          className={`rounded-full px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide transition-colors ${
-            enabled ? 'bg-neon/10 text-neon' : 'bg-void/10 text-mist'
-          }`}
-        >
-          {enabled ? 'On' : 'Off'}
+        <span className="relative flex items-center justify-center size-4" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" className={`size-3.5 transition-colors duration-300 ${enabled ? 'text-neon-soft' : 'text-mist'}`}>
+            <path d="M5 3.5v17l5-4.5 3.2 4.5 2.2-1.6-3.1-4.5H19L5 3.5Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+          </svg>
         </span>
+        <span className="font-medium tracking-wide">{enabled ? 'Cursor: On' : 'Cursor: Off'}</span>
         <svg
           aria-hidden="true"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          strokeWidth="2"
+          strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="h-3 w-3 transition-transform duration-300"
+          className="ml-auto hidden h-3 w-3 transition-transform duration-300 lg:block"
           style={{ transform: open ? 'rotate(180deg)' : 'none' }}
         >
-          <path d="m6 15 6-6 6 6" />
+          <path d="m9 6 6 6-6 6" />
         </svg>
       </button>
 
@@ -406,7 +405,7 @@ export default function CursorSettings({ enabled, onToggle, collapsed = false }:
               data-cursor-hide
               data-state={shown ? 'open' : 'closed'}
               className="cs-panel"
-              style={{ left: pos.left, bottom: pos.bottom, width: pos.width }}
+              style={{ left: pos.left, top: pos.top, width: pos.width }}
               onKeyDown={onPanelKeyDown}
             >
               <div className="cs-head">

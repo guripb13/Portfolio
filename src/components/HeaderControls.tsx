@@ -1,5 +1,8 @@
-import { Children, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Children, createContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import ThemeToggle from './ThemeToggle'
+
+/** Is the Options list open? Rows that open something of their own (the Cursor panel) fold it away when the list closes. */
+export const OptionsOpenContext = createContext(true)
 
 interface HeaderControlsProps {
   /** The extra buttons that live inside "Options" (e.g. <AnimationsToggle className="hdr-btn" />). Add more any time: each child becomes one row of the list. */
@@ -33,12 +36,16 @@ export default function HeaderControls({ children }: HeaderControlsProps) {
   useEffect(() => {
     if (!open) return
     const onPointerDown = (e: PointerEvent) => {
-      const n = e.target as Node | null
+      const n = e.target as Element | null
       if (n && rootRef.current?.contains(n)) return
+      // the Cursor settings panel lives in <body>, but it belongs to the list
+      if (n?.closest?.('.cs-panel')) return
       setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      // while the Cursor panel is open, this Escape closes that panel first
+      if (document.querySelector('.cs-panel[data-state="open"]')) return
       if (rootRef.current?.contains(document.activeElement)) launcherRef.current?.focus()
       setOpen(false)
     }
@@ -94,15 +101,17 @@ export default function HeaderControls({ children }: HeaderControlsProps) {
       </div>
 
       <div id={trayId} role="group" aria-label="More options" data-open={open} className="hcx-tray">
-        {items.map((child, i) => (
-          <div
-            key={i}
-            className="hcx-item"
-            style={{ '--hcx-in': `${i * 70}ms`, '--hcx-out': `${(count - 1 - i) * 50}ms` } as CSSProperties}
-          >
-            {child}
-          </div>
-        ))}
+        <OptionsOpenContext.Provider value={open}>
+          {items.map((child, i) => (
+            <div
+              key={i}
+              className="hcx-item"
+              style={{ '--hcx-in': `${i * 70}ms`, '--hcx-out': `${(count - 1 - i) * 50}ms` } as CSSProperties}
+            >
+              {child}
+            </div>
+          ))}
+        </OptionsOpenContext.Provider>
       </div>
     </div>
   )
