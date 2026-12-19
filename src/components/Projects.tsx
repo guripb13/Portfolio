@@ -805,5 +805,3 @@ export default function Projects({ onOpenProject, syncActiveIndex }: ProjectsPro
     </section>
   )
 }
-
-successfully downloaded text file (SHA: 1391bbbebde87085d625c1321af1f19873bf2b07)
