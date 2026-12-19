@@ -5,20 +5,20 @@ import { useSyncExternalStore } from 'react'
  * Options list (components/TintSettings.tsx).
  *
  *    0   fully clear: no fill at all, only the blur, the rim and the label are left
- *   20   the default look (exactly what the site looked like before the Tint button existed)
+ *   80   the default look
  *  100   fully solid: a dense dark surface in the dark theme, a dense light surface in the light theme
  *
  * The value is turned into four CSS variables on <html>, and tint.css does the rest in both themes:
  *   --tint          the raw number, 0 to 100
- *   --tint-lo       how much of the default look is kept          (0% at tint 0, 100% from tint 20 up)
- *   --tint-hi       how far the fill has moved to the solid look  (0% up to tint 20, 100% at tint 100)
+ *   --tint-lo       how much of the default look is kept          (0% at tint 0, 100% from tint 80 up)
+ *   --tint-hi       how far the fill has moved to the solid look  (0% up to tint 80, 100% at tint 100)
  *   --tint-hi-inv   100% minus --tint-hi (written out, so the CSS needs no maths)
  */
 const STORAGE_KEY = 'portfolio.tint'
 
 export const TINT_MIN = 0
 export const TINT_MAX = 100
-export const TINT_DEFAULT = 20
+export const TINT_DEFAULT = 80
 
 const clampTint = (n: number): number => {
   if (!Number.isFinite(n)) return TINT_DEFAULT

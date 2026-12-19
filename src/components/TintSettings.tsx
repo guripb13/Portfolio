@@ -29,7 +29,7 @@ type Place = 'side' | 'below'
 
 /**
  * The Tint row of the Options list (top left), just before Morph. It opens a small panel with ONE control: a themed slider
- * from 0 (fully clear glass) to 100 (fully solid), default 20. Every glass surface of the site follows it live, in both the
+ * from 0 (fully clear glass) to 100 (fully solid), default 80. Every glass surface of the site follows it live, in both the
  * light and the dark theme, and the choice is remembered (see lib/tintSettings.ts for the value, tint.css for the look).
  *
  * Like the Cursor panel, it is drawn into <body> so no parent with overflow, filter or transform can clip or blur it.

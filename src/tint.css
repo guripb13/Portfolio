@@ -7,7 +7,7 @@
    How it works
      lib/tintSettings.ts writes four variables on <html>:  --tint (0-100)  --tint-lo  --tint-hi  --tint-hi-inv
        tint   0 -> lo   0%, hi   0%   the fill is gone: only the blur, the rim and the label remain
-       tint  20 -> lo 100%, hi   0%   the DEFAULT: exactly the look transparent-glass.css and nav-glass.css draw
+       tint  80 -> lo 100%, hi   0%   the DEFAULT look
        tint 100 -> lo 100%, hi 100%   the fill has become the solid colour of the current theme
      Every glass fill token is then rebuilt as
        mix( mix(clear look, transparent, lo), solid look, hi )
@@ -28,7 +28,7 @@
 
 /* ───────── 1 · The four scalars (defaults until lib/tintSettings.ts writes the real ones) ───────── */
 :root {
-  --tint: 20;
+  --tint: 80;
   --tint-lo: 100%;
   --tint-hi: 0%;
   --tint-hi-inv: 100%;
@@ -36,7 +36,7 @@
 
 
 /* ───────── 2 · Palettes ─────────
-   --tn-b-*  the clear look at tint 20 (the same numbers as transparent-glass.css and nav-glass.css)
+   --tn-b-*  the clear look at tint 80 (the same numbers as transparent-glass.css and nav-glass.css)
    --tn-s-*  the solid look at tint 100 (the same colours as those files' dense fallbacks) */
 :root {
   --tn-b-nav: rgb(255 255 255 / .05);
@@ -103,7 +103,7 @@ html[data-theme="light"] {
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {
   :root,
   html[data-theme="light"] {
-    /* surfaces that fade out below 20 and turn solid above it */
+    /* surfaces that fade out below 80 and turn solid above it */
     --lg-nav-tint: color-mix(in srgb, color-mix(in srgb, var(--tn-b-nav) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-nav) var(--tint-hi));
     --lg-ghost-tint: color-mix(in srgb, color-mix(in srgb, var(--tn-b-ghost) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-ghost) var(--tint-hi));
     --lg-icon-tint: color-mix(in srgb, color-mix(in srgb, var(--tn-b-icon) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-icon) var(--tint-hi));
@@ -118,7 +118,7 @@ html[data-theme="light"] {
     /* panels: never clearer than their default, so their controls stay readable */
     --tg-panel-fill: color-mix(in srgb, var(--tn-b-panel) var(--tint-hi-inv), var(--tn-s-panel) var(--tint-hi));
 
-    /* the nav bar body (nav-glass.css): the cool tint fades out below 20, a solid layer under it grows above 20 */
+    /* the nav bar body (nav-glass.css): the cool tint fades out below 80, a solid layer under it grows above 80 */
     --ng-body-top: color-mix(in srgb, var(--tn-b-ng-top) var(--tint-lo), transparent);
     --ng-body-bottom: color-mix(in srgb, var(--tn-b-ng-bot) var(--tint-lo), transparent);
     --ng-solid: color-mix(in srgb, transparent var(--tint-hi-inv), var(--tn-s-ng) var(--tint-hi));
