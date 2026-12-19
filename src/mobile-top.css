@@ -14,3 +14,37 @@
     bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem + 53px + 12px) !important;
   }
 }
+
+/*
+ * Phones: the section title in the top bar ("Portfolio", "About", ...) sits in the exact centre of the SCREEN.
+ * In the bar's grid it was only centred in the space left between the Theme | Options box (which is reserved wider than the
+ * two round buttons it shows) and the Share button, so it leaned to the right. It is now taken out of the grid flow and
+ * centred on the bar itself. The room it may use is the same on both sides (the width of the left group), so a long title
+ * is cut with an ellipsis before it can touch either side.
+ * While the Options list is open the left button widens under the title, so the title fades out until the list closes.
+ */
+@media (max-width: 767px) {
+  [data-vt="bar"] > div {
+    position: relative;
+  }
+  [data-vt="bar"] span[aria-live] {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+    width: max-content;
+    max-width: calc(100% - 14rem);
+    translate: 0 -50%;
+    pointer-events: none;
+    transition: opacity .25s ease;
+  }
+  [data-vt="bar"]:has(.hcx-root[data-open="true"]) span[aria-live] {
+    opacity: 0;
+  }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  [data-vt="bar"] span[aria-live] {
+    transition: none;
+  }
+}
