@@ -529,6 +529,8 @@ html[data-theme="light"] .cert-viewall-chip{color:rgb(14 19 38/.8);background:rg
 .cert-card[data-center="true"] .cert-mark-br{bottom:.6rem;right:.6rem}
 
 .cert-paper{border-radius:6px;box-shadow:0 18px 38px -14px rgb(0 0 0/.75),0 3px 8px -2px rgb(0 0 0/.45),0 0 0 1px rgb(255 255 255/.14)}
+.cert-paper{transform-origin:50% 50%;transition:transform 650ms cubic-bezier(.22,.8,.2,1),opacity 650ms ease}
+.cert-card[data-center="false"] .cert-paper{transform:scale(.78);opacity:.88}
 .cert-shot{border-radius:inherit;max-height:calc(var(--h) - var(--foot) - .5rem - 2 * var(--pad));max-width:calc(var(--w) - 1rem - 2 * var(--pad))}
 .cert-sheen{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
 .cert-sheen::before{content:"";position:absolute;top:-20%;bottom:-20%;left:0;width:42%;background:linear-gradient(100deg,transparent,rgb(255 255 255/.38),transparent);transform:translateX(-150%) skewX(-14deg)}
@@ -552,7 +554,7 @@ html[data-theme="light"] .cert-sep{background:rgb(14 19 38/.3)}
 html[data-theme="light"] .cert-date{color:rgb(14 19 38/.6)}
 html[data-theme="light"] .cert-open{color:rgb(14 19 38/.6);border-color:rgb(37 99 235/.25)}
 html[data-theme="light"] .cert-card[data-center="true"] .cert-open{color:#fff;border-color:rgb(var(--accent))}
-@media (prefers-reduced-motion:reduce){.cert-sheen{display:none}.cert-mark,.cert-open{transition:none}}
+@media (prefers-reduced-motion:reduce){.cert-sheen{display:none}.cert-mark,.cert-open,.cert-paper{transition:none}}
 
 .cert-track{-webkit-mask-image:${TRACK_MASK};mask-image:${TRACK_MASK}}
 .cert-blur{position:absolute;top:0;bottom:0;width:9%;z-index:55;pointer-events:none}
