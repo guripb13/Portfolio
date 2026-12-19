@@ -48,3 +48,18 @@
     transition: none;
   }
 }
+
+/*
+ * Phones: the Share button is as wide as the closed Theme | Options pair on the other side (3rem + 3rem + the .18rem gap
+ * between them), so the two ends of the top bar carry the same weight around the centred title. A full pill, icon in the
+ * middle. !important because index.css sizes every .hdr-btn as a round 2.75rem button.
+ */
+@media (max-width: 767px) {
+  html [data-vt="bar"] button.hdr-btn[aria-label="Share this portfolio"] {
+    width: 6.18rem !important;
+    min-width: 6.18rem !important;
+    padding-inline: 0 !important;
+    justify-content: center;
+    border-radius: 1.5rem !important;
+  }
+}
