@@ -102,7 +102,7 @@ export default function Contact() {
   return (
     <section
       id="contact"
-      className="relative flex min-h-svh scroll-mt-[-6rem] flex-col justify-center px-6 pb-[clamp(0.75rem,2svh,1.5rem)] pt-[clamp(4.5rem,9svh,6rem)] md:px-12 lg:mx-auto lg:w-full lg:max-w-7xl lg:px-24 lg:pb-[clamp(1rem,2.55svh,2.5rem)] [--nav-gap:8rem] lg:pt-[var(--nav-gap)]"
+      className="relative flex min-h-svh scroll-mt-[-6rem] flex-col justify-center px-6 pb-[clamp(0.75rem,2svh,1.5rem)] max-md:pb-[calc(6rem+env(safe-area-inset-bottom,0px))] pt-[clamp(4.5rem,9svh,6rem)] md:px-12 lg:mx-auto lg:w-full lg:max-w-7xl lg:px-24 lg:pb-[clamp(1rem,2.55svh,2.5rem)] [--nav-gap:8rem] lg:pt-[var(--nav-gap)]"
     >
       <GlassCard
         className="mx-auto w-full max-w-5xl px-6 py-[clamp(1.5rem,6svh,6rem)] text-center md:px-[clamp(2rem,5vw,4rem)] lg:py-[clamp(2rem,7.65svh,8rem)]"
