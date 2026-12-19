@@ -210,9 +210,16 @@ html .hcx-tray .hcx-item > .hdr-btn:hover { background: var(--hp-bg-h), var(--hp
   }
   html .hcx-tray .hcx-item > .hdr-btn > span.font-medium { display: inline; }
 }
+/* The in / out animation of the word "Options" ALWAYS plays on phones, whether the site's Animations button is on or off.
+ * Lite mode (Animations off) forces every .btn transition to 0s with !important (here and in liquid-glass.css), which would make the
+ * Options button snap wide / narrow while the word is still sliding. So in lite mode only the width keeps its duration (the
+ * order matches the transition list above: border-color, box-shadow, color, border-radius, width). The word's own transition is
+ * never touched by lite mode. Only the device's "reduce motion" setting turns the animation off. */
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  html.lite-mode .hcx-root .header-toggle-pair > .hdr-btn:last-child {
+    transition-duration: 0s, 0s, 0s, 0s, .5s !important; transition-delay: 0s !important;
+  }
+}
 @media (max-width: 767px) and (prefers-reduced-motion: reduce) {
   html .header-toggle-pair > .hdr-btn:last-child > span.font-medium.hcx-label { transition: none; }
-}
-@media (max-width: 767px) {
-  html.lite-mode .header-toggle-pair > .hdr-btn:last-child > span.font-medium.hcx-label { transition: none; }
 }
