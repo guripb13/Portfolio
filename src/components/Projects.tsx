@@ -352,17 +352,23 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
                     data-flip-id={`cert-${id}`}
                   >
                     {p!.image ? (
-                      released(p!.image) && <img src={p!.image} alt={`${p!.title} certificate`} draggable={false} className="absolute inset-0 h-full w-full object-cover object-center" />
+                      released(p!.image) && (
+                        <>
+                          {/* soft blurred copy fills the sides, so the whole certificate can be shown uncropped */}
+                          <img src={p!.image} alt="" aria-hidden="true" draggable={false} className="cert-ambient absolute inset-0 h-full w-full scale-125 object-cover blur-2xl" />
+                          <img src={p!.image} alt={`${p!.title} certificate`} draggable={false} className="cert-shot absolute inset-3 h-[calc(100%-1.5rem)] w-[calc(100%-1.5rem)] rounded-xl object-contain object-center" />
+                        </>
+                      )
                     ) : (
                       <ProjectArt p={p!} />
                     )}
                   </div>
-                  <div className="cert-foot h-[5.5rem] shrink-0 border-t border-white/10 px-5 py-3">
-                    <h3 className="line-clamp-2 font-display text-base font-semibold leading-snug text-frost xl:text-lg">{p!.title}</h3>
-                    <div className="mt-1 flex items-center justify-between gap-3 font-mono text-[11px] text-mist">
-                      <span>{p!.year}</span>
-                      <span className="truncate text-right text-frost/60">{p!.role}</span>
+                  <div className="cert-foot relative flex h-[6rem] shrink-0 flex-col justify-center px-5 py-3">
+                    <div className="cert-eyebrow flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.14em]">
+                      <span className="cert-issuer truncate">{p!.role}</span>
+                      <span className="cert-year shrink-0 rounded-full px-2.5 py-0.5">{p!.year}</span>
                     </div>
+                    <h3 className="mt-1.5 line-clamp-2 font-display text-base font-semibold leading-snug text-frost xl:text-lg">{p!.title}</h3>
                   </div>
                 </>
               )}
@@ -492,6 +498,17 @@ html[data-theme="light"] .cert-viewall-title{color:#0e1326}
 html[data-theme="light"] .cert-viewall-text{color:rgb(14 19 38/.72)}
 html[data-theme="light"] .cert-viewall-chip{color:rgb(14 19 38/.8);background:rgb(37 99 235/.08);border-color:rgb(37 99 235/.25)}
 
+.cert-ambient{opacity:.55;pointer-events:none}
+.cert-shot{box-shadow:0 10px 30px -12px rgb(0 0 0/.6),0 0 0 1px rgb(255 255 255/.12)}
+.cert-foot{background:linear-gradient(180deg,rgb(var(--accent)/.14),rgb(10 13 31/.88));border-top:1px solid rgb(var(--accent)/.35);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.cert-issuer{color:var(--color-neon-soft)}
+.cert-year{color:rgb(255 255 255/.85);background:rgb(255 255 255/.08);border:1px solid rgb(255 255 255/.16)}
+html[data-theme="light"] .cert-ambient{opacity:.4}
+html[data-theme="light"] .cert-shot{box-shadow:0 10px 30px -12px rgb(14 19 38/.35),0 0 0 1px rgb(14 19 38/.1)}
+html[data-theme="light"] .cert-foot{background:linear-gradient(180deg,rgb(var(--accent)/.1),rgb(255 255 255/.86));border-top-color:rgb(37 99 235/.22)}
+html[data-theme="light"] .cert-issuer{color:#2563eb}
+html[data-theme="light"] .cert-year{color:rgb(14 19 38/.8);background:rgb(37 99 235/.08);border-color:rgb(37 99 235/.22)}
+
 .cert-track{-webkit-mask-image:${TRACK_MASK};mask-image:${TRACK_MASK}}
 .cert-blur{position:absolute;top:0;bottom:0;width:9%;z-index:55;pointer-events:none}
 .cert-blur-l{left:0}
@@ -505,7 +522,8 @@ ${BLUR_CSS}
   #work .work-sub,#work .cert-hint-btn{display:none !important}
   #work .work-stage{--h:clamp(9.5rem,calc(100svh - 11.5rem),17rem) !important;--w:min(46vw,calc(var(--h) * 1.7)) !important;height:calc(var(--h) + 1rem) !important}
   #work .cert-foot{height:3.25rem !important;padding-top:.4rem !important;padding-bottom:.4rem !important}
-  #work .cert-foot h3{-webkit-line-clamp:1 !important;font-size:.85rem !important}
+  #work .cert-foot h3{-webkit-line-clamp:1 !important;font-size:.85rem !important;margin-top:0 !important}
+  #work .cert-eyebrow{display:none !important}
   #work .cert-hint{margin-top:.25rem !important;gap:.5rem !important}
 }
 `
