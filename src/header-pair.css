@@ -163,7 +163,6 @@ html.lite-mode .hcx-item, html.lite-mode .hcx-tray[data-open="true"] .hcx-item, 
   .hcx-label { display: none; }
 }
 
-successfully downloaded text file (SHA: 336b15f23a00df6b63dbe1ad703b0889b88c4c3f)
 /* ── Options list: no backdrop blur on the rows ──
  * The rows fade in inside a wrapper whose opacity / filter animates. While that wrapper is not fully opaque the browser
  * cannot apply a child's backdrop-filter, and the moment the dissolve ends the blur switches ON: a visible "pop" of
