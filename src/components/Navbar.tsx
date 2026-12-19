@@ -13,6 +13,7 @@ import HeaderControls from './HeaderControls'
 import AnimationsToggle from './AnimationsToggle'
 import CursorSettings from './CursorSettings'
 import MorphToggle from './MorphToggle'
+import TintSettings from './TintSettings'
 
 import ShareButton from './ShareButton'
 
@@ -1313,6 +1314,7 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
           <div className="justify-self-start">
             <HeaderControls>
               <AnimationsToggle className="hdr-btn" />
+              <TintSettings className="hdr-btn" />
               {animationsOn && <MorphToggle className="hdr-btn" />}
             </HeaderControls>
           </div>
@@ -1339,11 +1341,12 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
           : undefined}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center md:grid-cols-[1fr_auto_1fr]">
-          {/* LEFT: one collapsed button. Left half = Theme, right half = Options (opens a list DOWNWARD: Animations, Cursor, Morph, and any button added later) */}
+          {/* LEFT: one collapsed button. Left half = Theme, right half = Options (opens a list DOWNWARD: Animations, Cursor, Tint, Morph, and any button added later) */}
           <div className="hidden md:flex justify-start">
             <HeaderControls>
               <AnimationsToggle className="hdr-btn" />
               {animationsOn && <CursorSettings className="hdr-btn" enabled={customCursorEnabled} onToggle={onCustomCursorToggle} />}
+              <TintSettings className="hdr-btn" />
               {animationsOn && <MorphToggle className="hdr-btn" />}
             </HeaderControls>
           </div>
