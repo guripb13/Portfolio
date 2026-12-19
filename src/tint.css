@@ -1,0 +1,405 @@
+/* ==========================================================================
+   TINT  ·  one slider for how much colour sits behind the glass
+   --------------------------------------------------------------------------
+   Imported by src/main.tsx LAST, after nav-glass.css and touch-targets.css. Un-layered, so it wins ties over the older
+   files without editing them. Delete the one import line in main.tsx (and the Tint row in Navbar.tsx) to remove it.
+
+   How it works
+     lib/tintSettings.ts writes four variables on <html>:  --tint (0-100)  --tint-lo  --tint-hi  --tint-hi-inv
+       tint   0 -> lo   0%, hi   0%   the fill is gone: only the blur, the rim and the label remain
+       tint  20 -> lo 100%, hi   0%   the DEFAULT: exactly the look transparent-glass.css and nav-glass.css draw
+       tint 100 -> lo 100%, hi 100%   the fill has become the solid colour of the current theme
+     Every glass fill token is then rebuilt as
+       mix( mix(clear look, transparent, lo), solid look, hi )
+     with color-mix(), so one number drives all of it, and it follows the light / dark theme by itself (the two palettes
+     below are switched by html[data-theme]).
+
+   What follows the slider: ghost + header buttons (Theme | Options, Share, the Options list), the nav bar, primary
+   buttons, the content boxes, the floating icon buttons, the project viewer pills, skill chips, the Cursor panel.
+   The panels (Cursor, Tint) only move from their default towards solid, never below it, so their controls stay readable
+   when everything else is fully clear.
+
+   Safety nets
+     - No backdrop-filter or no color-mix(): this file's tokens are not applied, so the dense fallbacks of
+       transparent-glass.css / nav-glass.css stay in charge (clear glass with nothing to blur would be unreadable).
+     - prefers-reduced-transparency: reduce: forced to the solid end, whatever the slider says.
+   ========================================================================== */
+
+
+/* ───────── 1 · The four scalars (defaults until lib/tintSettings.ts writes the real ones) ───────── */
+:root {
+  --tint: 20;
+  --tint-lo: 100%;
+  --tint-hi: 0%;
+  --tint-hi-inv: 100%;
+}
+
+
+/* ───────── 2 · Palettes ─────────
+   --tn-b-*  the clear look at tint 20 (the same numbers as transparent-glass.css and nav-glass.css)
+   --tn-s-*  the solid look at tint 100 (the same colours as those files' dense fallbacks) */
+:root {
+  --tn-b-nav: rgb(255 255 255 / .05);
+  --tn-b-ghost: rgb(255 255 255 / .02);
+  --tn-b-icon: rgb(12 18 38 / .2);
+  --tn-b-fill: rgb(255 255 255 / .015);
+  --tn-b-fill-h: rgb(255 255 255 / .06);
+  --tn-b-box: rgb(255 255 255 / .035);
+  --tn-b-p: rgb(var(--accent) / .12);
+  --tn-b-p-h: rgb(var(--accent) / .22);
+  --tn-b-panel: rgb(255 255 255 / .06);
+  --tn-b-chip: rgb(255 255 255 / .03);
+  --tn-b-chip-h: rgb(255 255 255 / .08);
+  --tn-b-ng-top: rgb(190 205 255 / .035);
+  --tn-b-ng-bot: rgb(150 170 235 / .05);
+
+  --tn-s-nav: rgb(30 36 58);
+  --tn-s-ghost: rgb(26 32 52);
+  --tn-s-icon: rgb(14 20 40);
+  --tn-s-fill: rgb(26 32 52);
+  --tn-s-fill-h: rgb(34 42 66);
+  --tn-s-box: rgb(20 28 52);
+  --tn-s-p: rgb(30 96 220);
+  --tn-s-p-h: rgb(24 80 190);
+  --tn-s-panel: rgb(15 17 23);
+  --tn-s-chip: rgb(40 48 74);
+  --tn-s-chip-h: rgb(50 60 90);
+  --tn-s-ng: rgb(30 36 58);
+}
+
+html[data-theme="light"] {
+  --tn-b-nav: rgb(255 255 255 / .22);
+  --tn-b-ghost: rgb(255 255 255 / .12);
+  --tn-b-icon: rgb(255 255 255 / .38);
+  --tn-b-fill: rgb(255 255 255 / .12);
+  --tn-b-fill-h: rgb(255 255 255 / .3);
+  --tn-b-box: rgb(255 255 255 / .22);
+  --tn-b-p: rgb(37 99 235 / .1);
+  --tn-b-p-h: rgb(37 99 235 / .2);
+  --tn-b-panel: rgb(255 255 255 / .4);
+  --tn-b-chip: rgb(255 255 255 / .2);
+  --tn-b-chip-h: rgb(255 255 255 / .42);
+  --tn-b-ng-top: rgb(150 164 210 / .09);
+  --tn-b-ng-bot: rgb(118 134 190 / .13);
+
+  --tn-s-nav: rgb(246 249 255);
+  --tn-s-ghost: rgb(250 252 255);
+  --tn-s-icon: rgb(255 255 255);
+  --tn-s-fill: rgb(250 252 255);
+  --tn-s-fill-h: rgb(255 255 255);
+  --tn-s-box: rgb(246 249 255);
+  --tn-s-p: rgb(219 232 255);
+  --tn-s-p-h: rgb(205 222 252);
+  --tn-s-panel: rgb(245 247 251);
+  --tn-s-chip: rgb(236 242 253);
+  --tn-s-chip-h: rgb(226 236 252);
+  --tn-s-ng: rgb(246 249 255);
+}
+
+
+/* ───────── 3 · The tokens, driven by the slider ─────────
+   Written once for both themes: the selector list matches the specificity of the light-theme token rules in
+   transparent-glass.css and nav-glass.css, and this file comes later, so it wins in both themes. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {
+  :root,
+  html[data-theme="light"] {
+    /* surfaces that fade out below 20 and turn solid above it */
+    --lg-nav-tint: color-mix(in srgb, color-mix(in srgb, var(--tn-b-nav) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-nav) var(--tint-hi));
+    --lg-ghost-tint: color-mix(in srgb, color-mix(in srgb, var(--tn-b-ghost) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-ghost) var(--tint-hi));
+    --lg-icon-tint: color-mix(in srgb, color-mix(in srgb, var(--tn-b-icon) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-icon) var(--tint-hi));
+    --tg-fill: color-mix(in srgb, color-mix(in srgb, var(--tn-b-fill) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-fill) var(--tint-hi));
+    --tg-fill-hover: color-mix(in srgb, color-mix(in srgb, var(--tn-b-fill-h) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-fill-h) var(--tint-hi));
+    --tg-box-fill: color-mix(in srgb, color-mix(in srgb, var(--tn-b-box) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-box) var(--tint-hi));
+    --tg-p-fill: color-mix(in srgb, color-mix(in srgb, var(--tn-b-p) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-p) var(--tint-hi));
+    --tg-p-fill-hover: color-mix(in srgb, color-mix(in srgb, var(--tn-b-p-h) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-p-h) var(--tint-hi));
+    --tg-chip-fill: color-mix(in srgb, color-mix(in srgb, var(--tn-b-chip) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-chip) var(--tint-hi));
+    --tg-chip-fill-hover: color-mix(in srgb, color-mix(in srgb, var(--tn-b-chip-h) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-chip-h) var(--tint-hi));
+
+    /* panels: never clearer than their default, so their controls stay readable */
+    --tg-panel-fill: color-mix(in srgb, var(--tn-b-panel) var(--tint-hi-inv), var(--tn-s-panel) var(--tint-hi));
+
+    /* the nav bar body (nav-glass.css): the cool tint fades out below 20, a solid layer under it grows above 20 */
+    --ng-body-top: color-mix(in srgb, var(--tn-b-ng-top) var(--tint-lo), transparent);
+    --ng-body-bottom: color-mix(in srgb, var(--tn-b-ng-bot) var(--tint-lo), transparent);
+    --ng-solid: color-mix(in srgb, transparent var(--tint-hi-inv), var(--tn-s-ng) var(--tint-hi));
+  }
+}
+
+
+/* ───────── 4 · The Options list rows ─────────
+   header-pair.css paints a row as "var(--hp-bg), var(--hp-base)", and transparent-glass.css points --hp-bg at a plain
+   colour, which is not allowed in the first layer of a multi-layer background, so the browser drops the whole
+   declaration. The rows are given the same fill as every other ghost button here, so they follow the slider. The same
+   selector and !important as header-pair.css, and this file comes later. Rows keep their "no backdrop blur" rule. */
+html .hcx-tray .hcx-item > .hdr-btn {
+  background: var(--tg-fill) !important;
+}
+html .hcx-tray .hcx-item > .hdr-btn:hover {
+  background: var(--tg-fill-hover) !important;
+}
+
+
+/* ───────── 5 · The Tint panel ─────────
+   Same family as the Cursor panel (CursorSettings.tsx): dark graphite glass in the dark theme, soft white-grey in the
+   light theme. Its fill comes from --tg-panel-fill, so it is as clear as the Cursor panel and never less readable. */
+.tn-panel {
+  --tn-ink: var(--color-frost);
+  --tn-dim: var(--color-mist);
+  --tn-bg:
+    linear-gradient(180deg, var(--tg-panel-cap, rgb(255 255 255 / .1)) 0%, rgb(255 255 255 / 0) 40%),
+    var(--tg-panel-fill, rgb(15 17 23 / .84));
+  --tn-border: rgb(255 255 255 / .14);
+  --tn-edge: rgb(255 255 255 / .22);
+  --tn-shadow: 0 28px 64px -14px rgb(0 0 0 / .65), 0 8px 24px rgb(0 0 0 / .35);
+  --tn-line: rgb(255 255 255 / .09);
+  --tn-chip: rgb(255 255 255 / .05);
+  --tn-chip-hover: rgb(255 255 255 / .09);
+  --tn-rail: rgb(255 255 255 / .2);
+  --tn-accent: rgb(236 240 248);
+  --tn-tile: rgb(255 255 255 / .1);
+  --tn-thumb-bd: rgb(255 255 255 / .9);
+  --tn-thumb-sh: 0 2px 8px rgb(0 0 0 / .5), inset 0 -1px 2px rgb(0 0 0 / .14);
+  --tn-thumb: 1.5rem;
+  --tn-rail-h: .5rem;
+
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--tn-rail) transparent;
+  padding: .85rem;
+  border-radius: 1.4rem;
+  color: var(--tn-ink);
+  background: var(--tn-bg);
+  border: 1px solid var(--tn-border);
+  -webkit-backdrop-filter: blur(var(--tg-panel-blur, 30px)) saturate(150%);
+  backdrop-filter: blur(var(--tg-panel-blur, 30px)) saturate(150%);
+  box-shadow: var(--tn-shadow), inset 0 1px 0 var(--tn-edge);
+  font-size: .8125rem;
+  line-height: 1.4;
+  text-align: left;
+
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-12px) scale(.96);
+  transform-origin: 0 1.25rem;
+  transition: opacity .22s ease, transform .32s cubic-bezier(.16, 1, .3, 1);
+}
+html[data-theme="light"] .tn-panel {
+  --tn-border: rgb(15 23 42 / .14);
+  --tn-edge: rgb(255 255 255 / .95);
+  --tn-shadow: 0 28px 60px -16px rgb(15 23 42 / .28), 0 8px 22px rgb(15 23 42 / .1);
+  --tn-line: rgb(15 23 42 / .1);
+  --tn-chip: rgb(15 23 42 / .035);
+  --tn-chip-hover: rgb(15 23 42 / .07);
+  --tn-rail: rgb(15 23 42 / .2);
+  --tn-accent: rgb(17 24 39);
+  --tn-tile: rgb(15 23 42 / .07);
+  --tn-thumb-bd: rgb(15 23 42 / .22);
+  --tn-thumb-sh: 0 2px 8px rgb(15 23 42 / .28), inset 0 -1px 2px rgb(15 23 42 / .08);
+}
+/* phones: the panel opens under the list, so it slides down instead of sideways */
+.tn-panel[data-place="below"] {
+  transform: translateY(-10px) scale(.96);
+  transform-origin: 1.5rem 0;
+}
+.tn-panel[data-state="open"] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.tn-panel button { font: inherit; color: inherit; text-align: left; }
+.tn-panel::-webkit-scrollbar { width: 8px; }
+.tn-panel::-webkit-scrollbar-track { background: transparent; margin: .9rem 0; }
+.tn-panel::-webkit-scrollbar-thumb { background: var(--tn-rail); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+
+.tn-head { display: flex; align-items: center; justify-content: space-between; padding: .1rem .3rem .35rem; }
+.tn-title { font-family: var(--font-display); font-weight: 700; font-size: .95rem; letter-spacing: -.01em; }
+.tn-value {
+  min-width: 3.1rem;
+  padding: .15rem .55rem;
+  border-radius: 999px;
+  background: var(--tn-tile);
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tn-hint { margin: 0 .3rem .6rem; font-size: .72rem; line-height: 1.4; color: var(--tn-dim); }
+
+/* the slider: a native range input (keyboard, touch and screen readers for free) drawn as a pill rail with a glass thumb.
+   --tn-at is where the thumb's centre sits along the rail: the fill ends exactly under it at both ends of the slider. */
+.tn-slider-wrap {
+  --tn-at: calc(var(--tn-frac, .2) * (100% - var(--tn-thumb)) + var(--tn-thumb) / 2);
+  --tn-at-def: calc(var(--tn-def, .2) * (100% - var(--tn-thumb)) + var(--tn-thumb) / 2);
+  position: relative;
+  margin: 0 .2rem;
+}
+/* a small tick above and below the rail marks the default */
+.tn-notch {
+  position: absolute;
+  top: 50%;
+  left: var(--tn-at-def);
+  width: 2px;
+  height: 1.1rem;
+  margin: -.55rem 0 0 -1px;
+  border-radius: 2px;
+  background: var(--tn-dim);
+  opacity: .6;
+  pointer-events: none;
+}
+.tn-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 2.25rem;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (pointer: coarse) {
+  .tn-slider { height: 2.75rem; }
+}
+.tn-slider:focus { outline: none; }
+.tn-slider::-webkit-slider-runnable-track {
+  height: var(--tn-rail-h);
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--tn-accent) var(--tn-at), var(--tn-rail) var(--tn-at));
+  box-shadow: inset 0 0 0 1px var(--tn-line);
+}
+.tn-slider::-moz-range-track {
+  height: var(--tn-rail-h);
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--tn-accent) var(--tn-at), var(--tn-rail) var(--tn-at));
+  box-shadow: inset 0 0 0 1px var(--tn-line);
+}
+.tn-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: var(--tn-thumb);
+  height: var(--tn-thumb);
+  margin-top: calc((var(--tn-rail-h) - var(--tn-thumb)) / 2);
+  border-radius: 50%;
+  border: 1px solid var(--tn-thumb-bd);
+  background: linear-gradient(180deg, #fff 0%, #e6ebf5 100%);
+  box-shadow: var(--tn-thumb-sh);
+  transition: transform .25s cubic-bezier(.34, 1.56, .64, 1);
+}
+.tn-slider::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--tn-thumb);
+  height: var(--tn-thumb);
+  border-radius: 50%;
+  border: 1px solid var(--tn-thumb-bd);
+  background: linear-gradient(180deg, #fff 0%, #e6ebf5 100%);
+  box-shadow: var(--tn-thumb-sh);
+  transition: transform .25s cubic-bezier(.34, 1.56, .64, 1);
+}
+.tn-slider:active::-webkit-slider-thumb { transform: scale(1.12); }
+.tn-slider:active::-moz-range-thumb { transform: scale(1.12); }
+.tn-slider:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--color-neon-soft); outline-offset: 2px; }
+.tn-slider:focus-visible::-moz-range-thumb { outline: 2px solid var(--color-neon-soft); outline-offset: 2px; }
+
+.tn-scale {
+  display: flex;
+  justify-content: space-between;
+  margin: -.1rem .3rem 0;
+  font-size: .64rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--tn-dim);
+}
+
+/* live sample: real glass tokens over stripes, so the blur and the fill are both visible */
+.tn-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  margin-top: .85rem;
+  padding: .85rem .7rem;
+  border-radius: 1rem;
+  border: 1px solid var(--tn-line);
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .38) 0 3px, transparent 3px 15px),
+    linear-gradient(120deg, rgb(66 133 244 / .9), rgb(236 72 153 / .85) 55%, rgb(255 138 101 / .9));
+}
+.tn-sample-btn,
+.tn-sample-box {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: .55rem .6rem;
+  text-align: center;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--tn-ink);
+  border: 1px solid var(--tg-border, var(--tn-line));
+}
+.tn-sample-btn {
+  border-radius: 999px;
+  background: var(--tg-fill);
+  box-shadow: var(--tg-sh, none);
+  text-shadow: var(--tg-text, none);
+  -webkit-backdrop-filter: blur(var(--lg-btn-blur, 10px)) saturate(var(--lg-btn-sat, 170%));
+  backdrop-filter: blur(var(--lg-btn-blur, 10px)) saturate(var(--lg-btn-sat, 170%));
+}
+.tn-sample-box {
+  border-radius: .9rem;
+  background: var(--tg-box-fill);
+  -webkit-backdrop-filter: blur(var(--tg-box-blur, 26px)) saturate(var(--tg-box-sat, 140%));
+  backdrop-filter: blur(var(--tg-box-blur, 26px)) saturate(var(--tg-box-sat, 140%));
+}
+
+.tn-foot { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin: .8rem .3rem .05rem; }
+.tn-note { font-size: .72rem; color: var(--tn-dim); }
+.tn-reset {
+  padding: .4rem .9rem;
+  border-radius: 999px;
+  border: 1px solid var(--tn-line);
+  background: var(--tn-chip);
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color .2s ease, opacity .2s ease;
+}
+@media (hover: hover) {
+  .tn-reset:hover:not(:disabled) { background: var(--tn-chip-hover); }
+}
+.tn-reset:disabled { opacity: .45; cursor: default; }
+
+/* the page-wide focus style rounds every focused element to 8px: keep our own shapes */
+.tn-panel button:focus-visible { outline: 2px solid var(--color-neon-soft); outline-offset: 2px; }
+.tn-panel .tn-reset:focus-visible { border-radius: 999px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tn-panel, .tn-slider::-webkit-slider-thumb, .tn-reset { transition-duration: 0s !important; }
+  .tn-slider::-moz-range-thumb { transition-duration: 0s !important; }
+}
+html.lite-mode .tn-panel, html.lite-mode .tn-reset { transition-duration: 0s !important; }
+
+
+/* ───────── 6 · Reduced transparency ─────────
+   The person's device asks for less transparency: every surface goes to its solid end, whatever the slider says
+   (important beats the inline values lib/tintSettings.ts writes). */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --tint-lo: 0% !important;
+    --tint-hi: 100% !important;
+    --tint-hi-inv: 0% !important;
+  }
+}

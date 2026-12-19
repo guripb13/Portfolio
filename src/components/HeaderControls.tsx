@@ -1,7 +1,7 @@
 import { Children, createContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import ThemeToggle from './ThemeToggle'
 
-/** Is the Options list open? Rows that open something of their own (the Cursor panel) fold it away when the list closes. */
+/** Is the Options list open? Rows that open something of their own (the Cursor and Tint panels) fold it away when the list closes. */
 export const OptionsOpenContext = createContext(true)
 
 interface HeaderControlsProps {
@@ -38,14 +38,14 @@ export default function HeaderControls({ children }: HeaderControlsProps) {
     const onPointerDown = (e: PointerEvent) => {
       const n = e.target as Element | null
       if (n && rootRef.current?.contains(n)) return
-      // the Cursor settings panel lives in <body>, but it belongs to the list
-      if (n?.closest?.('.cs-panel')) return
+      // the Cursor and Tint settings panels live in <body>, but they belong to the list
+      if (n?.closest?.('.cs-panel, .tn-panel')) return
       setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
-      // while the Cursor panel is open, this Escape closes that panel first
-      if (document.querySelector('.cs-panel[data-state="open"]')) return
+      // while the Cursor or Tint panel is open, this Escape closes that panel first
+      if (document.querySelector('.cs-panel[data-state="open"], .tn-panel[data-state="open"]')) return
       if (rootRef.current?.contains(document.activeElement)) launcherRef.current?.focus()
       setOpen(false)
     }
