@@ -49,7 +49,7 @@ export function readBox(el: HTMLElement): FlipBox | null {
 }
 
 /**
- * Box of the picture inside a carousel card. The picture itself has no radius: the rounded
+ * Box of the picture inside a carousel card. By default the picture has no radius of its own: the rounded
  * top corners come from the card around it, so they are read from the card (the bottom stays square).
  */
 export function readGridBox(target: HTMLElement): FlipBox | null {
@@ -57,6 +57,11 @@ export function readGridBox(target: HTMLElement): FlipBox | null {
   if (r.width < 2 || r.height < 2) return null
   const card = target.closest<HTMLElement>('[data-card]') ?? target.parentElement
   const scale = target.offsetWidth ? r.width / target.offsetWidth : 1 // the carousel scales side cards
+  if (target.hasAttribute('data-flip-own-radius')) {
+    // A picture that floats inside the card (all four corners are its own) instead of filling the card's top
+    const own = Math.max(0, num(getComputedStyle(target).borderTopLeftRadius) * scale)
+    return { rect: { x: r.left, y: r.top, width: r.width, height: r.height }, radii: [own, own, own, own] }
+  }
   const radius = card ? Math.max(0, (num(getComputedStyle(card).borderTopLeftRadius) - 1) * scale) : 0
   return {
     rect: { x: r.left, y: r.top, width: r.width, height: r.height },
