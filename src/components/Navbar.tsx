@@ -1491,5 +1491,3 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
     </>
   )
 }
-
-successfully downloaded text file (SHA: 3f8cf4b1dad554192df3bdc11840d8d6aca2ff09)
