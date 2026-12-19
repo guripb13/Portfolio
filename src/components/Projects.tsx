@@ -505,10 +505,11 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
           onPointerMove={onRailMove}
           onPointerUp={onRailUp}
           onPointerCancel={onRailUp}
-          style={{ touchAction: 'pan-y' }}
-          className="relative h-12 w-[min(100%,20rem)] cursor-pointer select-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          // Rail is as wide as its dots need: 1rem between dots, 1.5rem of extra grab room at each end
+          style={{ touchAction: 'pan-y', width: `calc(${MAX} * 1rem + 3rem)`, maxWidth: '100%' }}
+          className="relative h-12 cursor-pointer select-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
         >
-          <div ref={trackRef} className="absolute inset-y-0 left-4 right-4">
+          <div ref={trackRef} className="absolute inset-y-0 left-6 right-6">
             {Array.from({ length: total }, (_, i) => (
               <span
                 key={i}
@@ -520,7 +521,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
             <span
               ref={thumbRef}
               aria-hidden="true"
-              className={`absolute top-1/2 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-neon shadow-[0_0_14px_rgb(var(--accent)/.5)] transition-[height] duration-150 ${scrubbing ? 'h-3.5 cursor-grabbing' : 'h-2.5 cursor-grab'}`}
+              className={`absolute top-1/2 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-neon shadow-[0_0_14px_rgb(var(--accent)/.5)] transition-[height] duration-150 ${scrubbing ? 'h-3.5 cursor-grabbing' : 'h-2.5 cursor-grab'}`}
             />
           </div>
         </div>
