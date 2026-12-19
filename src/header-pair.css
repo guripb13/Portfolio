@@ -178,21 +178,41 @@ html .hcx-tray .hcx-item > .hdr-btn {
 html .hcx-tray .hcx-item > .hdr-btn:hover { background: var(--hp-bg-h), var(--hp-base) !important; }
 .hcx-item { will-change: opacity, transform; backface-visibility: hidden; }
 
-/* ── Phones (under 768px): the same full-width Options list as the desktop ──
- * Collapsed button = [ Theme (round) | Options + label ], --hdr-w wide. The list rows are exactly that wide and show their
- * full text ("Animations: On", "Morph: On"), like on desktop. Tablets (768px and up) keep their round icon buttons.
+/* ── Phones (under 768px): the Options list is as wide as the collapsed button was ──
+ * The pair keeps a fixed --hdr-w wide box, so the top bar never shifts when the list opens. Inside it, the Options half is a round
+ * icon button (like Theme) and the word "Options" stays hidden until it is clicked: then the button widens to fill the box and the
+ * word slides in. The list rows are exactly --hdr-w wide and show their full text ("Animations: On", "Morph: On"), like on desktop.
+ * Tablets (768px and up) keep their round icon buttons.
  */
 @media (max-width: 767px) {
   :root { --hdr-w: 10.5rem; }
   html .header-toggle-pair { width: var(--hdr-w); }
   html .header-toggle-pair > .hdr-btn:first-child { width: 3rem; flex: none; }
   html .header-toggle-pair > .hdr-btn:last-child {
-    width: auto; flex: 1 1 0; min-width: 0; gap: .4rem; font-size: .8125rem; padding: 0 .75rem !important;
+    width: 3rem; flex: none; min-width: 0; gap: 0; justify-content: center; font-size: .8125rem; padding: 0 !important;
+    transition: border-color .2s ease, box-shadow .25s ease, color .2s ease,
+      border-radius .6s cubic-bezier(.16, 1, .3, 1), width .5s cubic-bezier(.16, 1, .3, 1);
   }
-  html .header-toggle-pair > .hdr-btn:last-child > span.font-medium { display: inline; }
+  html .hcx-root[data-open="true"] .header-toggle-pair > .hdr-btn:last-child {
+    width: calc(var(--hdr-w) - 3rem - var(--hp-gap)); padding: 0 .75rem !important;
+  }
+  /* "Options": zero width and invisible while the list is closed, slides in while it is open */
+  html .header-toggle-pair > .hdr-btn:last-child > span.font-medium.hcx-label {
+    display: inline-block; max-width: 0; margin-left: 0; opacity: 0; overflow: hidden; white-space: nowrap;
+    transition: max-width .5s cubic-bezier(.16, 1, .3, 1), margin-left .5s cubic-bezier(.16, 1, .3, 1), opacity .25s ease;
+  }
+  html .hcx-root[data-open="true"] .header-toggle-pair > .hdr-btn:last-child > span.font-medium.hcx-label {
+    max-width: 6rem; margin-left: .4rem; opacity: 1;
+  }
   .hcx-tray { left: 0; right: auto; width: var(--hdr-w); align-items: stretch; }
   html .hcx-tray .hcx-item > .hdr-btn {
     width: 100%; height: var(--hp-h); gap: .5rem; font-size: .8125rem; padding: 0 .9rem !important;
   }
   html .hcx-tray .hcx-item > .hdr-btn > span.font-medium { display: inline; }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  html .header-toggle-pair > .hdr-btn:last-child > span.font-medium.hcx-label { transition: none; }
+}
+@media (max-width: 767px) {
+  html.lite-mode .header-toggle-pair > .hdr-btn:last-child > span.font-medium.hcx-label { transition: none; }
 }
