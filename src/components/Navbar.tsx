@@ -1315,8 +1315,12 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
               <AnimationsToggle className="hdr-btn" />
             </HeaderControls>
           </div>
-          <span className="font-display text-base font-semibold tracking-tight text-frost">
-            Portfolio
+          <span
+            key={active || 'top'}
+            aria-live="polite"
+            className="font-display text-base font-semibold tracking-tight text-frost"
+          >
+            {(active && active !== 'top' && links.find((l) => l.id === active)?.label) || 'Portfolio'}
           </span>
           <div className="justify-self-end">
             <ShareButton className="hdr-btn pointer-events-auto" />
