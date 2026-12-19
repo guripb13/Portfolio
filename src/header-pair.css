@@ -162,3 +162,38 @@ html.lite-mode .hcx-item, html.lite-mode .hcx-tray[data-open="true"] .hcx-item, 
 @media (min-width: 1024px) and (max-width: 1139px) {
   .hcx-label { display: none; }
 }
+
+successfully downloaded text file (SHA: 336b15f23a00df6b63dbe1ad703b0889b88c4c3f)
+/* ── Options list: no backdrop blur on the rows ──
+ * The rows fade in inside a wrapper whose opacity / filter animates. While that wrapper is not fully opaque the browser
+ * cannot apply a child's backdrop-filter, and the moment the dissolve ends the blur switches ON: a visible "pop" of
+ * transparency. The rows now carry their own solid-enough base colour and no backdrop blur at all, so the look is the same
+ * on the first frame and on the last: nothing changes when the opening finishes.
+ */
+.hcx-tray { --hp-base: rgb(12 16 32 / .78); }
+html[data-theme="light"] .hcx-tray { --hp-base: rgb(244 248 255 / .94); }
+html .hcx-tray .hcx-item > .hdr-btn {
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  background: var(--hp-bg), var(--hp-base) !important;
+}
+html .hcx-tray .hcx-item > .hdr-btn:hover { background: var(--hp-bg-h), var(--hp-base) !important; }
+.hcx-item { will-change: opacity, transform; backface-visibility: hidden; }
+
+/* ── Phones (under 768px): the same full-width Options list as the desktop ──
+ * Collapsed button = [ Theme (round) | Options + label ], --hdr-w wide. The list rows are exactly that wide and show their
+ * full text ("Animations: On", "Morph: On"), like on desktop. Tablets (768px and up) keep their round icon buttons.
+ */
+@media (max-width: 767px) {
+  :root { --hdr-w: 10.5rem; }
+  html .header-toggle-pair { width: var(--hdr-w); }
+  html .header-toggle-pair > .hdr-btn:first-child { width: 3rem; flex: none; }
+  html .header-toggle-pair > .hdr-btn:last-child {
+    width: auto; flex: 1 1 0; min-width: 0; gap: .4rem; font-size: .8125rem; padding: 0 .75rem !important;
+  }
+  html .header-toggle-pair > .hdr-btn:last-child > span.font-medium { display: inline; }
+  .hcx-tray { left: 0; right: auto; width: var(--hdr-w); align-items: stretch; }
+  html .hcx-tray .hcx-item > .hdr-btn {
+    width: 100%; height: var(--hp-h); gap: .5rem; font-size: .8125rem; padding: 0 .9rem !important;
+  }
+  html .hcx-tray .hcx-item > .hdr-btn > span.font-medium { display: inline; }
+}

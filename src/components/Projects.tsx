@@ -4,7 +4,7 @@ import { captureCertificateFlipState, type CertificateFlipState } from '../lib/c
 import { resume } from '../data/resume'
 import ProjectArt from './ProjectArt'
 import { setHoveredProject } from '../lib/backdropStore'
-import { useShouldReduceMotion } from '../lib/motion'
+import { useReducedMotion } from '../lib/useMedia'
 import { getLite } from '../lib/liteMode'
 import { useCertificateGate } from '../lib/siteLoad'
 
@@ -74,7 +74,8 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const total = projects.length + 1 // every certificate + the closing "view all" card
   const LAST = projects.length
   const MAX = total - 1
-  const reduced = useShouldReduceMotion()
+  // Only the OS "reduce motion" setting turns the drag / settle animation off. The site's Animations button must never make the certificates jump instead of glide.
+  const reduced = useReducedMotion()
   const released = useCertificateGate()
 
   // React only needs to know WHICH card is in the centre. Every frame of the movement is written straight to the cards
@@ -579,7 +580,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
         {/* Rail = the touch target. 48px tall with a mouse, 56px on touch (Google / Material recommend at least 48px). The blue bar is a draggable thumb. */}
         <div
           role="slider"
-          data-cursor
+          data-cursor-hide
           tabIndex={0}
           aria-label="Choose a certificate"
           aria-orientation="horizontal"
@@ -609,7 +610,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
                 key={i}
                 ref={(el) => { dotEls.current[i] = el }}
                 aria-hidden="true"
-                className="absolute top-1/2 rounded-full bg-white/25"
+                className="cert-dot absolute top-1/2 rounded-full"
                 style={{ width: geo.dot, height: geo.dot, left: -geo.dot / 2 }}
               />
             ))}
@@ -625,7 +626,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
             >
               {/* Bubble above the bar while dragging: says which certificate it is on, and stays clear of the finger */}
               <span
-                className={`pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/80 px-2.5 py-1 font-mono text-[11px] leading-none text-white transition-[opacity,transform] duration-150 ${
+                className={`cert-bubble pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-[11px] leading-none transition-[opacity,transform] duration-150 ${
                   scrubbing ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
                 }`}
                 style={{ bottom: geo.touch ? 'calc(100% + 18px)' : 'calc(100% + 10px)' }}
@@ -692,6 +693,12 @@ html[data-theme="light"] .cert-viewall-icon{color:#2563eb;background:rgb(37 99 2
 html[data-theme="light"] .cert-viewall-title{color:#0e1326}
 html[data-theme="light"] .cert-viewall-text{color:rgb(14 19 38/.72)}
 html[data-theme="light"] .cert-viewall-chip{color:rgb(14 19 38/.8);background:rgb(37 99 235/.08);border-color:rgb(37 99 235/.25)}
+
+/* ── Scrubber: dots and the number bubble, readable in both themes ── */
+.cert-dot{background:rgb(255 255 255/.25)}
+.cert-bubble{background:rgb(8 12 28/.9);color:#fff;border:1px solid rgb(255 255 255/.18);box-shadow:0 8px 20px -8px rgb(0 0 0/.6)}
+html[data-theme="light"] .cert-dot{background:rgb(14 19 38/.3)}
+html[data-theme="light"] .cert-bubble{background:rgb(255 255 255/.97);color:#0e1326;border-color:rgb(37 99 235/.28);box-shadow:0 8px 20px -8px rgb(37 99 235/.45),0 1px 0 rgb(255 255 255/.9) inset}
 
 /* ── Certificate card ── */
 .cert-card{--foot:5.5rem;--pad:1.25rem}
@@ -798,3 +805,5 @@ export default function Projects({ onOpenProject, syncActiveIndex }: ProjectsPro
     </section>
   )
 }
+
+successfully downloaded text file (SHA: 1391bbbebde87085d625c1321af1f19873bf2b07)
