@@ -30,6 +30,17 @@ const ArrowIcon = ({ dir }: { dir: 'l' | 'r' }) => (
   </svg>
 )
 
+/* Scrubber geometry (px). Dots sit DOT_PITCH apart; the dots next to the blue bar slide away from it by up to DOT_PUSH,
+ * fading out over DOT_REACH, so the bar always has a little room and looks centred, wherever it is (also mid-drag). */
+const DOT_PITCH = 12
+const DOT_PUSH = 9
+const DOT_REACH = 30
+const dotX = (i: number, pos: number) => {
+  const d = (i - pos) * DOT_PITCH
+  const e = Math.max(0, Math.abs(d) - DOT_PITCH) / DOT_REACH
+  return i * DOT_PITCH + (d < 0 ? -1 : 1) * DOT_PUSH * Math.exp(-e * e)
+}
+
 /**
  * Horizontal certificate flow that scrolls like a scroll bar.
  * - Hold the left mouse button (or swipe with a finger) and drag: the certificates follow the pointer, as far as you drag. Let go and the nearest one settles in the centre (a fast flick carries on further).
@@ -55,6 +66,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const cardEls = useRef<(HTMLDivElement | null)[]>([])
   const activeRef = useRef(0)
   const suppress = useRef(false)               // swallow the click that follows a drag
+  const dotEls = useRef<(HTMLSpanElement | null)[]>([])
   const thumbRef = useRef<HTMLSpanElement>(null)   // the blue bar of the scrubber under the carousel
   const trackRef = useRef<HTMLDivElement>(null)    // the line the dots and the blue bar sit on
   const rail = useRef({ down: false, offset: 0, last: 0 })
@@ -92,7 +104,9 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   }
   const layout = (pos: number) => {
     cardEls.current.forEach((el, i) => { if (el) placeCard(el, i - pos) })
-    if (thumbRef.current) thumbRef.current.style.left = `${(clamp(pos) / MAX) * 100}%`
+    const cp = clamp(pos)
+    if (thumbRef.current) thumbRef.current.style.left = `${cp * DOT_PITCH}px`
+    dotEls.current.forEach((el, i) => { if (el) el.style.transform = `translate(${dotX(i, cp).toFixed(2)}px,-50%)` })
     const a = Math.round(clamp(pos))
     if (a !== activeRef.current) {
       activeRef.current = a
@@ -505,17 +519,17 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
           onPointerMove={onRailMove}
           onPointerUp={onRailUp}
           onPointerCancel={onRailUp}
-          // Rail is as wide as its dots need: 1rem between dots, 1.5rem of extra grab room at each end
-          style={{ touchAction: 'pan-y', width: `calc(${MAX} * 1rem + 3rem)`, maxWidth: '100%' }}
+          // Rail is as wide as its dots need (DOT_PITCH per dot) plus 2rem of grab room at each end
+          style={{ touchAction: 'pan-y', width: `${MAX * DOT_PITCH + 64}px`, maxWidth: '100%' }}
           className="relative h-12 cursor-pointer select-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
         >
-          <div ref={trackRef} className="absolute inset-y-0 left-6 right-6">
+          <div ref={trackRef} className="absolute inset-y-0 left-8 right-8">
             {Array.from({ length: total }, (_, i) => (
               <span
                 key={i}
+                ref={(el) => { dotEls.current[i] = el }}
                 aria-hidden="true"
-                className="absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/25"
-                style={{ left: `${(i / MAX) * 100}%` }}
+                className="absolute -left-[3px] top-1/2 size-1.5 rounded-full bg-white/25"
               />
             ))}
             <span
