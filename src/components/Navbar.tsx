@@ -1309,16 +1309,17 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
           isHidden ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100 translate-y-0'
         }`}
       >
-        <div className="mx-auto grid w-full max-w-7xl grid-cols-[1fr_auto_1fr] items-center">
+        <div className="mx-auto grid w-full max-w-7xl grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
           <div className="justify-self-start">
             <HeaderControls>
               <AnimationsToggle className="hdr-btn" />
+              {animationsOn && <MorphToggle className="hdr-btn" />}
             </HeaderControls>
           </div>
           <span
             key={active || 'top'}
             aria-live="polite"
-            className="font-display text-base font-semibold tracking-tight text-frost"
+            className="min-w-0 justify-self-center truncate px-1 text-center font-display text-base font-semibold tracking-tight text-frost"
           >
             {(active && active !== 'top' && links.find((l) => l.id === active)?.label) || 'Portfolio'}
           </span>
@@ -1490,3 +1491,5 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
     </>
   )
 }
+
+successfully downloaded text file (SHA: 3f8cf4b1dad554192df3bdc11840d8d6aca2ff09)
