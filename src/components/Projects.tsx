@@ -313,16 +313,16 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
             >
               {isLast ? (
                 /* ── Closing card: View all ── */
-                <div className="cert-viewall relative flex flex-1 flex-col items-center justify-center px-8 text-center">
-                  <span className="cert-viewall-icon grid size-16 place-items-center rounded-full">
-                    <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <div className="cert-viewall relative flex min-h-0 flex-1 flex-col items-center justify-center gap-[clamp(.35rem,1.5svh,.9rem)] overflow-hidden px-6 py-[clamp(.75rem,3svh,1.75rem)] text-center">
+                  <span className="cert-viewall-icon grid size-[clamp(2.5rem,7svh,4rem)] shrink-0 place-items-center rounded-full">
+                    <svg viewBox="0 0 24 24" className="size-[45%]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <rect x="3" y="4" width="14" height="14" rx="2.5" />
                       <path d="M7 21h12a2 2 0 0 0 2-2V8" />
                       <path d="M7 9h6M7 13h4" />
                     </svg>
                   </span>
-                  <h3 className="cert-viewall-title mt-5 font-display text-2xl font-bold leading-tight xl:text-3xl">View all certificates</h3>
-                  <p className="cert-viewall-text mt-2 max-w-[30ch] text-sm leading-relaxed">
+                  <h3 className="cert-viewall-title font-display text-[clamp(1.2rem,3.6svh,1.9rem)] font-bold leading-tight">View all certificates</h3>
+                  <p className="cert-viewall-text max-w-[34ch] text-[clamp(.72rem,1.7svh,.875rem)] leading-snug">
                     Open every course and job simulation in full detail: what I learned, the skills used and the credentials.
                   </p>
                   <button
@@ -330,7 +330,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
                     data-cursor
                     tabIndex={isCenter ? 0 : -1}
                     onClick={(e) => { e.stopPropagation(); if (!suppress.current) openProject(0); suppress.current = false }}
-                    className="cert-viewall-chip mt-3 cursor-pointer rounded-full px-3 py-1 font-mono text-xs transition-transform duration-200 hover:scale-105"
+                    className="cert-viewall-chip shrink-0 cursor-pointer rounded-full px-3 py-1 font-mono text-[clamp(.65rem,1.5svh,.75rem)] transition-transform duration-200 hover:scale-105"
                   >
                     {projects.length} certificates &amp; simulations
                   </button>
@@ -339,7 +339,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
                     data-cursor
                     tabIndex={isCenter ? 0 : -1}
                     onClick={(e) => { e.stopPropagation(); if (!suppress.current) openProject(0); suppress.current = false }}
-                    className="btn mt-6"
+                    className="btn shrink-0 !px-6 !py-[clamp(.45rem,1.5svh,.8rem)] text-[clamp(.85rem,2svh,1rem)]"
                   >
                     View all
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
@@ -503,6 +503,7 @@ html[data-theme="light"] .cert-arrow:hover{background:#fff;color:#2563eb}
 .cert-viewall-bordered{border:1px solid rgb(255 255 255/.1)}
 .cert-viewall-icon{color:var(--color-neon-soft);background:rgb(255 255 255/.1);border:1px solid rgb(255 255 255/.2)}
 .cert-viewall-title{color:#fff}
+@media (max-height:640px){.cert-viewall-text{display:none}}
 .cert-viewall-text{color:rgb(255 255 255/.72)}
 .cert-viewall-chip{color:rgb(255 255 255/.85);background:rgb(255 255 255/.1);border:1px solid rgb(255 255 255/.15)}
 html[data-theme="light"] .cert-viewall{background:radial-gradient(circle 24rem at 50% 0%,rgb(var(--accent)/.2),transparent 70%),#eef3fd}
