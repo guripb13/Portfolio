@@ -29,7 +29,7 @@ type Place = 'side' | 'below'
 
 /**
  * The Tint row of the Options list (top left), just before Morph. It opens a small panel with ONE control: a themed slider
- * from 0 (fully clear glass) to 100 (fully solid). The default is 20 on desktop and tablet and 40 on phones. Every glass
+ * from 0 (fully clear glass) to 100 (fully solid). The default is 20 on desktop and tablet and 90 on phones. Every glass
  * surface of the site follows it live, in both the light and the dark theme, and the choice is remembered (see
  * lib/tintSettings.ts for the value, tint.css for the look).
  *
@@ -40,7 +40,7 @@ type Place = 'side' | 'below'
  */
 export default function TintSettings({ className = '' }: TintSettingsProps) {
   const tint = useTint()
-  const tintDefault = getTintDefault() // 40 on a phone, 20 elsewhere (read on each render, so it follows a rotation)
+  const tintDefault = getTintDefault() // 90 on a phone, 20 elsewhere (read on each render, so it follows a rotation)
   const uid = useId()
   const panelId = `${uid}-panel`
   const titleId = `${uid}-title`

@@ -8,7 +8,7 @@ import { useSyncExternalStore } from 'react'
  *   20   the site's original clear look (TINT_BASE, the pivot of the whole scale)
  *  100   fully solid: a dense dark surface in the dark theme, a dense light surface in the light theme
  *
- * The DEFAULT depends on the device: 20 on desktop and tablet, 40 on phones (under 768px, same breakpoint as the rest of the
+ * The DEFAULT depends on the device: 20 on desktop and tablet, 90 on phones (under 768px, same breakpoint as the rest of the
  * site). Until the person moves the slider nothing is saved and the default follows the screen (rotate, resize). Once they
  * choose a value it is saved and wins everywhere; Reset forgets it and goes back to the device's default.
  *
@@ -26,7 +26,7 @@ export const TINT_MAX = 100
 /** The pivot of the scale: the look the site had before the Tint button existed */
 export const TINT_BASE = 20
 const TINT_DEFAULT_DESKTOP = 20
-const TINT_DEFAULT_PHONE = 40
+const TINT_DEFAULT_PHONE = 90
 
 /** The default for the screen the person is on right now */
 export const getTintDefault = (): number =>
@@ -91,7 +91,7 @@ export const setTint = (next: number) => {
   refresh()
 }
 
-/** Forget the saved choice: back to the default of the device (40 on a phone, 20 elsewhere) */
+/** Forget the saved choice: back to the default of the device (90 on a phone, 20 elsewhere) */
 export const resetTint = () => {
   if (saved === null) return
   saved = null
