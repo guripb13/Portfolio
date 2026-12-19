@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { OptionsOpenContext } from './HeaderControls'
-import { TINT_DEFAULT, TINT_MAX, TINT_MIN, resetTint, setTint, useTint } from '../lib/tintSettings'
+import { TINT_MAX, TINT_MIN, getTintDefault, resetTint, setTint, useTint } from '../lib/tintSettings'
 
 interface TintSettingsProps {
   /** Classes of the row button, so it carries the same look as the other rows of the Options list (e.g. "hdr-btn") */
@@ -29,8 +29,9 @@ type Place = 'side' | 'below'
 
 /**
  * The Tint row of the Options list (top left), just before Morph. It opens a small panel with ONE control: a themed slider
- * from 0 (fully clear glass) to 100 (fully solid), default 80. Every glass surface of the site follows it live, in both the
- * light and the dark theme, and the choice is remembered (see lib/tintSettings.ts for the value, tint.css for the look).
+ * from 0 (fully clear glass) to 100 (fully solid). The default is 20 on desktop and tablet and 40 on phones. Every glass
+ * surface of the site follows it live, in both the light and the dark theme, and the choice is remembered (see
+ * lib/tintSettings.ts for the value, tint.css for the look).
  *
  * Like the Cursor panel, it is drawn into <body> so no parent with overflow, filter or transform can clip or blur it.
  *  - Desktop and tablet: the panel opens beside the row, to its right, so it never covers the list.
@@ -39,6 +40,7 @@ type Place = 'side' | 'below'
  */
 export default function TintSettings({ className = '' }: TintSettingsProps) {
   const tint = useTint()
+  const tintDefault = getTintDefault() // 40 on a phone, 20 elsewhere (read on each render, so it follows a rotation)
   const uid = useId()
   const panelId = `${uid}-panel`
   const titleId = `${uid}-title`
@@ -184,7 +186,7 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
 
   const sliderVars = {
     '--tn-frac': `${tint / TINT_MAX}`,
-    '--tn-def': `${TINT_DEFAULT / TINT_MAX}`,
+    '--tn-def': `${tintDefault / TINT_MAX}`,
   } as CSSProperties
 
   return (
@@ -286,8 +288,8 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
             </div>
 
             <div className="tn-foot">
-              <span className="tn-note">Default is {TINT_DEFAULT}</span>
-              <button type="button" className="tn-reset" disabled={tint === TINT_DEFAULT} onClick={resetTint}>
+              <span className="tn-note">Default is {tintDefault}</span>
+              <button type="button" className="tn-reset" disabled={tint === tintDefault} onClick={resetTint}>
                 Reset
               </button>
             </div>
