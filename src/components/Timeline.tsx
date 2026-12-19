@@ -111,8 +111,7 @@ export default function Timeline() {
 
         <ol className="tl-track relative mt-16 space-y-10 md:space-y-14">
           <div
-            data-cursor-line
-            className="tl-line absolute bottom-0 left-4 top-0 w-px -translate-x-1/2 bg-white/10 md:left-1/2 before:absolute before:-inset-x-8 before:inset-y-0 before:content-[''] cursor-none"
+            className="tl-line absolute bottom-0 left-4 top-0 w-px -translate-x-1/2 bg-white/10 md:left-1/2"
             aria-hidden="true"
           >
             <div className="tl-progress h-full w-full origin-top bg-neon" />
