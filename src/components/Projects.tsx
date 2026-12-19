@@ -30,15 +30,15 @@ const ArrowIcon = ({ dir }: { dir: 'l' | 'r' }) => (
   </svg>
 )
 
-/* Scrubber geometry (px). Dots sit DOT_PITCH apart; the dots next to the blue bar slide away from it by up to DOT_PUSH,
- * fading out over DOT_REACH, so the bar always has a little room and looks centred, wherever it is (also mid-drag). */
+/* Scrubber geometry (px). Dots sit DOT_PITCH apart. Where the blue bar is, ONE gap of DOT_OPEN px is opened in the row:
+ * dots left of the bar shift left by half of it, dots right of it shift right by half, and the dots at the bar's own slot
+ * slide across smoothly. Away from the bar the spacing stays exactly DOT_PITCH. The bar moves on the unshifted scale. */
 const DOT_PITCH = 12
-const DOT_PUSH = 9
-const DOT_REACH = 30
+const DOT_OPEN = 26
+const BAR_HALF = 14
 const dotX = (i: number, pos: number) => {
-  const d = (i - pos) * DOT_PITCH
-  const e = Math.max(0, Math.abs(d) - DOT_PITCH) / DOT_REACH
-  return i * DOT_PITCH + (d < 0 ? -1 : 1) * DOT_PUSH * Math.exp(-e * e)
+  const k = (Math.max(-1, Math.min(1, i - pos)) + 1) / 2 // 0 = far left of the bar, 1 = far right, smooth in between
+  return i * DOT_PITCH + DOT_OPEN * (k * k * (3 - 2 * k) - 0.5)
 }
 
 /**
@@ -106,7 +106,13 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
     cardEls.current.forEach((el, i) => { if (el) placeCard(el, i - pos) })
     const cp = clamp(pos)
     if (thumbRef.current) thumbRef.current.style.left = `${cp * DOT_PITCH}px`
-    dotEls.current.forEach((el, i) => { if (el) el.style.transform = `translate(${dotX(i, cp).toFixed(2)}px,-50%)` })
+    dotEls.current.forEach((el, i) => {
+      if (!el) return
+      const x = dotX(i, cp)
+      el.style.transform = `translate(${x.toFixed(2)}px,-50%)`
+      // a dot the bar is passing over fades out instead of peeking out from under its edge
+      el.style.opacity = String(Math.max(0, Math.min(1, (Math.abs(x - cp * DOT_PITCH) - (BAR_HALF - 2)) / 6)))
+    })
     const a = Math.round(clamp(pos))
     if (a !== activeRef.current) {
       activeRef.current = a
@@ -288,7 +294,22 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
     const thumb = thumbRef.current?.getBoundingClientRect()
     // Grabbing the bar itself keeps it under the pointer (no jump); anywhere else it moves to the pointer
     const cx = thumb ? thumb.left + thumb.width / 2 : e.clientX
-    r.offset = Math.abs(e.clientX - cx) <= 24 ? cx - e.clientX : 0
+    if (Math.abs(e.clientX - cx) <= 24) {
+      r.offset = cx - e.clientX
+    } else {
+      // Pressed beside the bar: take the dot that is really under the finger (the dots are shifted around the bar),
+      // and carry on from there if the finger keeps moving
+      const box = trackRef.current?.getBoundingClientRect()
+      let near = 0
+      let best = Infinity
+      dotEls.current.forEach((el, i) => {
+        if (!el) return
+        const q = el.getBoundingClientRect()
+        const dist = Math.abs(q.left + q.width / 2 - e.clientX)
+        if (dist < best) { best = dist; near = i }
+      })
+      r.offset = box ? box.left + near * DOT_PITCH - e.clientX : 0
+    }
     r.down = true
     e.currentTarget.setPointerCapture?.(e.pointerId)
     setScrubbing(true)
