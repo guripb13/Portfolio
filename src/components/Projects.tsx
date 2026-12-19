@@ -30,15 +30,35 @@ const ArrowIcon = ({ dir }: { dir: 'l' | 'r' }) => (
   </svg>
 )
 
-/* Scrubber geometry (px). Dots sit DOT_PITCH apart. Where the blue bar is, ONE gap of DOT_OPEN px is opened in the row:
+/* Scrubber geometry (px). Dots sit `pitch` apart. Where the blue bar is, ONE gap of `open` px is opened in the row:
  * dots left of the bar shift left by half of it, dots right of it shift right by half, and the dots at the bar's own slot
- * slide across smoothly. Away from the bar the spacing stays exactly DOT_PITCH. The bar moves on the unshifted scale. */
-const DOT_PITCH = 12
-const DOT_OPEN = 26
-const BAR_HALF = 14
-const dotX = (i: number, pos: number) => {
+ * slide across smoothly. Away from the bar the spacing stays exactly `pitch`. The bar moves on the unshifted scale.
+ * Touch / narrow screens get roomier dots, a bigger bar and a taller rail so everything is easy to hit with a finger. */
+interface ScrubGeo {
+  touch: boolean
+  pitch: number   // distance between two dots
+  open: number    // width of the gap opened at the blue bar
+  barHalf: number // half the width of the blue bar
+  pad: number     // grab room on each side of the first / last dot
+  grab: number    // pressing within this distance of the bar's centre grabs the bar itself
+  dot: number     // dot diameter
+  rail: number    // height of the whole touch area
+}
+const GEO_DESKTOP: ScrubGeo = { touch: false, pitch: 12, open: 26, barHalf: 14, pad: 32, grab: 24, dot: 6, rail: 48 }
+const GEO_TOUCH: ScrubGeo = { touch: true, pitch: 20, open: 38, barHalf: 18, pad: 24, grab: 40, dot: 8, rail: 56 }
+const MIN_PITCH = 9 // the dots never get closer than this, even when there are many certificates on a small screen
+
+/** Picks the geometry for this device and shrinks the pitch only if the row would not fit the available width. */
+const fitGeo = (touch: boolean, avail: number, max: number): ScrubGeo => {
+  const base = touch ? GEO_TOUCH : GEO_DESKTOP
+  const fit = max > 0 ? (avail - base.pad * 2) / max : base.pitch
+  const pitch = Math.max(MIN_PITCH, Math.min(base.pitch, fit))
+  return { ...base, pitch, open: base.open * (pitch / base.pitch) }
+}
+
+const dotX = (i: number, pos: number, g: ScrubGeo) => {
   const k = (Math.max(-1, Math.min(1, i - pos)) + 1) / 2 // 0 = far left of the bar, 1 = far right, smooth in between
-  return i * DOT_PITCH + DOT_OPEN * (k * k * (3 - 2 * k) - 0.5)
+  return i * g.pitch + g.open * (k * k * (3 - 2 * k) - 0.5)
 }
 
 /**
@@ -69,8 +89,12 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const dotEls = useRef<(HTMLSpanElement | null)[]>([])
   const thumbRef = useRef<HTMLSpanElement>(null)   // the blue bar of the scrubber under the carousel
   const trackRef = useRef<HTMLDivElement>(null)    // the line the dots and the blue bar sit on
+  const hintRef = useRef<HTMLDivElement>(null)     // the block under the cards: its width is what the scrubber has to fit in
   const rail = useRef({ down: false, offset: 0, last: 0 })
   const [scrubbing, setScrubbing] = useState(false)
+  const [geo, setGeo] = useState<ScrubGeo>(GEO_DESKTOP)
+  const geoRef = useRef(geo)
+  geoRef.current = geo
   const firstRun = useRef(true)
   // pos: where the cards visually are (fractional while moving, 1.5 = halfway between card 1 and 2)
   // target: where they are heading, vel: speed in cards per second, dragPos: where the finger wants them
@@ -104,14 +128,15 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   }
   const layout = (pos: number) => {
     cardEls.current.forEach((el, i) => { if (el) placeCard(el, i - pos) })
+    const g = geoRef.current
     const cp = clamp(pos)
-    if (thumbRef.current) thumbRef.current.style.left = `${cp * DOT_PITCH}px`
+    if (thumbRef.current) thumbRef.current.style.left = `${cp * g.pitch}px`
     dotEls.current.forEach((el, i) => {
       if (!el) return
-      const x = dotX(i, cp)
+      const x = dotX(i, cp, g)
       el.style.transform = `translate(${x.toFixed(2)}px,-50%)`
       // a dot the bar is passing over fades out instead of peeking out from under its edge
-      el.style.opacity = String(Math.max(0, Math.min(1, (Math.abs(x - cp * DOT_PITCH) - (BAR_HALF - 2)) / 6)))
+      el.style.opacity = String(Math.max(0, Math.min(1, (Math.abs(x - cp * g.pitch) - (g.barHalf - 2)) / 6)))
     })
     const a = Math.round(clamp(pos))
     if (a !== activeRef.current) {
@@ -176,8 +201,26 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
 
   useEffect(() => () => stop(), []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // First placement of the cards (before the first paint)
-  useLayoutEffect(() => { layout(m.current.pos) }, [total]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Pick the scrubber geometry: roomy on touch / narrow screens, compact with a mouse. Shrinks only if the dots would not fit the width.
+  useLayoutEffect(() => {
+    const el = hintRef.current
+    const mq = window.matchMedia('(pointer: coarse), (max-width: 767px)')
+    const update = () => {
+      const next = fitGeo(mq.matches, el?.clientWidth || window.innerWidth, MAX)
+      setGeo((g) => (g.touch === next.touch && Math.abs(g.pitch - next.pitch) < 0.05 ? g : next))
+    }
+    update()
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    if (el) ro?.observe(el)
+    mq.addEventListener?.('change', update)
+    return () => {
+      ro?.disconnect()
+      mq.removeEventListener?.('change', update)
+    }
+  }, [MAX])
+
+  // First placement of the cards (before the first paint), and again whenever the scrubber geometry changes
+  useLayoutEffect(() => { layout(m.current.pos) }, [total, geo]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (syncActiveIndex === null || syncActiveIndex === undefined) return
@@ -197,6 +240,11 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
     const id = window.setTimeout(() => setHoveredProject(active < LAST ? active : null), 160)
     return () => window.clearTimeout(id)
   }, [active, LAST])
+
+  // A light tick on phones each time the bar crosses a certificate while it is being dragged
+  useEffect(() => {
+    if (rail.current.down && geoRef.current.touch) navigator.vibrate?.(6)
+  }, [active])
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowRight') { e.preventDefault(); step(1) }
@@ -279,8 +327,9 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   /* ── Scrubber under the carousel: drag the blue bar (or anywhere on the rail), tap a dot to jump ── */
   const scrubTo = (x: number) => {
     const box = trackRef.current?.getBoundingClientRect()
-    if (!box || box.width < 1) return
-    const f = clamp(((x + rail.current.offset - box.left) / box.width) * MAX)
+    if (!box) return
+    // Measured in dot pitches (not in track widths), so the bar always lines up with the dots, whatever the rail's width
+    const f = clamp((x + rail.current.offset - box.left) / geoRef.current.pitch)
     rail.current.last = f
     const s = m.current
     if (reduced) { s.pos = f; s.vel = 0; layout(f); return }
@@ -291,10 +340,13 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const onRailDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const r = rail.current
+    const g = geoRef.current
     const thumb = thumbRef.current?.getBoundingClientRect()
+    // A finger is far less precise than a mouse: give the bar a bigger grab zone for touch and pen
+    const grab = e.pointerType === 'mouse' ? g.grab : Math.max(g.grab, GEO_TOUCH.grab)
     // Grabbing the bar itself keeps it under the pointer (no jump); anywhere else it moves to the pointer
     const cx = thumb ? thumb.left + thumb.width / 2 : e.clientX
-    if (Math.abs(e.clientX - cx) <= 24) {
+    if (Math.abs(e.clientX - cx) <= grab) {
       r.offset = cx - e.clientX
     } else {
       // Pressed beside the bar: take the dot that is really under the finger (the dots are shifted around the bar),
@@ -308,7 +360,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
         const dist = Math.abs(q.left + q.width / 2 - e.clientX)
         if (dist < best) { best = dist; near = i }
       })
-      r.offset = box ? box.left + near * DOT_PITCH - e.clientX : 0
+      r.offset = box ? box.left + near * g.pitch - e.clientX : 0
     }
     r.down = true
     e.currentTarget.setPointerCapture?.(e.pointerId)
@@ -507,7 +559,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
       </div>
 
       {/* ── Hint right under the centre card ── */}
-      <div className="cert-hint mt-2 flex flex-col items-center gap-4">
+      <div ref={hintRef} className="cert-hint mt-2 flex flex-col items-center gap-4">
         <button
           type="button"
           data-cursor
@@ -524,7 +576,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
         </button>
 
         {/* Progress dots */}
-        {/* 48px-tall rail = the touch target Google / Material recommend. The blue bar is a draggable thumb. */}
+        {/* Rail = the touch target. 48px tall with a mouse, 56px on touch (Google / Material recommend at least 48px). The blue bar is a draggable thumb. */}
         <div
           role="slider"
           data-cursor
@@ -540,24 +592,47 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
           onPointerMove={onRailMove}
           onPointerUp={onRailUp}
           onPointerCancel={onRailUp}
-          // Rail is as wide as its dots need (DOT_PITCH per dot) plus 2rem of grab room at each end
-          style={{ touchAction: 'pan-y', width: `${MAX * DOT_PITCH + 64}px`, maxWidth: '100%' }}
-          className="relative h-12 cursor-pointer select-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          // Rail is as wide as its dots need (one pitch per dot) plus grab room at each end
+          style={{
+            touchAction: 'pan-y',
+            width: `${MAX * geo.pitch + geo.pad * 2}px`,
+            maxWidth: '100%',
+            height: `${geo.rail}px`,
+            WebkitTapHighlightColor: 'transparent',
+            WebkitTouchCallout: 'none',
+          }}
+          className="relative cursor-pointer select-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
         >
-          <div ref={trackRef} className="absolute inset-y-0 left-8 right-8">
+          <div ref={trackRef} className="absolute inset-y-0" style={{ left: geo.pad, right: geo.pad }}>
             {Array.from({ length: total }, (_, i) => (
               <span
                 key={i}
                 ref={(el) => { dotEls.current[i] = el }}
                 aria-hidden="true"
-                className="absolute -left-[3px] top-1/2 size-1.5 rounded-full bg-white/25"
+                className="absolute top-1/2 rounded-full bg-white/25"
+                style={{ width: geo.dot, height: geo.dot, left: -geo.dot / 2 }}
               />
             ))}
             <span
               ref={thumbRef}
               aria-hidden="true"
-              className={`absolute top-1/2 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full bg-neon shadow-[0_0_14px_rgb(var(--accent)/.5)] transition-[height] duration-150 ${scrubbing ? 'h-3.5 cursor-grabbing' : 'h-2.5 cursor-grab'}`}
-            />
+              style={{ width: geo.barHalf * 2 }}
+              className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-neon shadow-[0_0_14px_rgb(var(--accent)/.5)] transition-[height] duration-150 ${
+                scrubbing
+                  ? `${geo.touch ? 'h-5' : 'h-3.5'} cursor-grabbing`
+                  : `${geo.touch ? 'h-3.5' : 'h-2.5'} cursor-grab`
+              }`}
+            >
+              {/* Bubble above the bar while dragging: says which certificate it is on, and stays clear of the finger */}
+              <span
+                className={`pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/80 px-2.5 py-1 font-mono text-[11px] leading-none text-white transition-[opacity,transform] duration-150 ${
+                  scrubbing ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
+                }`}
+                style={{ bottom: geo.touch ? 'calc(100% + 18px)' : 'calc(100% + 10px)' }}
+              >
+                {active === LAST ? 'View all' : `${active + 1} / ${projects.length}`}
+              </span>
+            </span>
           </div>
         </div>
       </div>
