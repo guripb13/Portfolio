@@ -297,7 +297,8 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
               aria-hidden={isCenter ? undefined : true}
               role={isCenter && !isLast ? 'button' : undefined}
               aria-label={isCenter && !isLast ? `View ${p!.title}. Certificate ${id + 1} of ${projects.length}.` : undefined}
-              className="absolute left-1/2 top-1/2 flex h-[var(--h)] w-[var(--w)] flex-col overflow-hidden rounded-[2rem] border [&_img]:pointer-events-none [&_img]:select-none"
+              data-center={isCenter ? 'true' : 'false'}
+              className="cert-card absolute left-1/2 top-1/2 flex h-[var(--h)] w-[var(--w)] flex-col overflow-hidden rounded-[2rem] border [&_img]:pointer-events-none [&_img]:select-none"
               style={{
                 // position, opacity and stacking are written by the spring (placeCard); only the look is set here
                 transition: 'box-shadow 550ms ease, border-color 550ms ease',
@@ -345,32 +346,48 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
                   </button>
                 </div>
               ) : (
-                /* ── Certificate card: image fills the card, name at the bottom ── */
-                <>
-                  <div
-                    className="certificate-grid-flip-target relative min-h-0 flex-1 overflow-hidden bg-[#080c1a]"
-                    data-flip-id={`cert-${id}`}
-                  >
+                /* ── Certificate card: the certificate is shown whole, mounted on a mat; issuer, date and title below ── */
+                <div className="flex min-h-0 flex-1 flex-col px-2 pt-2">
+                  <div className="cert-mat relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[1.5rem]">
+                    {p!.image && released(p!.image) && <img src={p!.image} alt="" aria-hidden="true" draggable={false} className="cert-ambient absolute inset-0 h-full w-full scale-150 object-cover" />}
+                    <span aria-hidden="true" className="cert-dots" />
+                    <span aria-hidden="true" className="cert-mark cert-mark-tl" />
+                    <span aria-hidden="true" className="cert-mark cert-mark-tr" />
+                    <span aria-hidden="true" className="cert-mark cert-mark-bl" />
+                    <span aria-hidden="true" className="cert-mark cert-mark-br" />
+
                     {p!.image ? (
                       released(p!.image) && (
-                        <>
-                          {/* soft blurred copy fills the sides, so the whole certificate can be shown uncropped */}
-                          <img src={p!.image} alt="" aria-hidden="true" draggable={false} className="cert-ambient absolute inset-0 h-full w-full scale-125 object-cover blur-2xl" />
-                          <img src={p!.image} alt={`${p!.title} certificate`} draggable={false} className="cert-shot absolute inset-3 h-[calc(100%-1.5rem)] w-[calc(100%-1.5rem)] rounded-xl object-contain object-center" />
-                        </>
+                        /* The flip target wraps the picture exactly (no crop), so the open / close flight starts and ends on the real edges */
+                        <div className="certificate-grid-flip-target cert-paper relative" data-flip-id={`cert-${id}`} data-flip-own-radius>
+                          <img src={p!.image} alt={`${p!.title} certificate`} draggable={false} className="cert-shot block h-auto w-auto" />
+                          <span aria-hidden="true" className="cert-sheen" />
+                          <span aria-hidden="true" className="cert-seal">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7" /></svg>
+                          </span>
+                        </div>
                       )
                     ) : (
-                      <ProjectArt p={p!} />
+                      <div className="certificate-grid-flip-target absolute inset-0" data-flip-id={`cert-${id}`}>
+                        <ProjectArt p={p!} />
+                      </div>
                     )}
                   </div>
-                  <div className="cert-foot relative flex h-[6rem] shrink-0 flex-col justify-center px-5 py-3">
-                    <div className="cert-eyebrow flex items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.14em]">
+
+                  <div className="cert-foot">
+                    <p className="cert-eyebrow flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em]">
                       <span className="cert-issuer truncate">{p!.role}</span>
-                      <span className="cert-year shrink-0 rounded-full px-2.5 py-0.5">{p!.year}</span>
+                      <span aria-hidden="true" className="cert-sep" />
+                      <span className="cert-date shrink-0">{p!.year}</span>
+                    </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <h3 className="line-clamp-2 font-display text-[1.0625rem] font-semibold leading-snug text-frost">{p!.title}</h3>
+                      <span aria-hidden="true" className="cert-open">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
+                      </span>
                     </div>
-                    <h3 className="mt-1.5 line-clamp-2 font-display text-base font-semibold leading-snug text-frost xl:text-lg">{p!.title}</h3>
                   </div>
-                </>
+                </div>
               )}
             </div>
           )
@@ -498,16 +515,49 @@ html[data-theme="light"] .cert-viewall-title{color:#0e1326}
 html[data-theme="light"] .cert-viewall-text{color:rgb(14 19 38/.72)}
 html[data-theme="light"] .cert-viewall-chip{color:rgb(14 19 38/.8);background:rgb(37 99 235/.08);border-color:rgb(37 99 235/.25)}
 
-.cert-ambient{opacity:.55;pointer-events:none}
-.cert-shot{box-shadow:0 10px 30px -12px rgb(0 0 0/.6),0 0 0 1px rgb(255 255 255/.12)}
-.cert-foot{background:linear-gradient(180deg,rgb(var(--accent)/.14),rgb(10 13 31/.88));border-top:1px solid rgb(var(--accent)/.35);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+/* ── Certificate card ── */
+.cert-card{--foot:5.5rem;--pad:1.25rem}
+.cert-mat{background:radial-gradient(120% 90% at 50% 0%,rgb(var(--accent)/.2),transparent 62%),#0b1024;box-shadow:inset 0 0 0 1px rgb(255 255 255/.07),inset 0 -24px 40px -28px rgb(0 0 0/.6);padding:var(--pad)}
+.cert-ambient{opacity:.3;filter:blur(40px) saturate(1.3);pointer-events:none}
+.cert-dots{position:absolute;inset:0;pointer-events:none;background:radial-gradient(rgb(255 255 255/.13) 1px,transparent 1.3px) 0 0/14px 14px;-webkit-mask-image:radial-gradient(ellipse at 50% 50%,#000 25%,transparent 78%);mask-image:radial-gradient(ellipse at 50% 50%,#000 25%,transparent 78%)}
+.cert-mark{position:absolute;width:14px;height:14px;border:0 solid rgb(var(--accent)/.75);opacity:.3;pointer-events:none;transition:opacity 500ms ease,inset 500ms cubic-bezier(.22,.8,.2,1)}
+.cert-mark-tl{top:.95rem;left:.95rem;border-top-width:1.5px;border-left-width:1.5px;border-top-left-radius:4px}
+.cert-mark-tr{top:.95rem;right:.95rem;border-top-width:1.5px;border-right-width:1.5px;border-top-right-radius:4px}
+.cert-mark-bl{bottom:.95rem;left:.95rem;border-bottom-width:1.5px;border-left-width:1.5px;border-bottom-left-radius:4px}
+.cert-mark-br{bottom:.95rem;right:.95rem;border-bottom-width:1.5px;border-right-width:1.5px;border-bottom-right-radius:4px}
+.cert-card[data-center="true"] .cert-mark{opacity:1}
+.cert-card[data-center="true"] .cert-mark-tl{top:.6rem;left:.6rem}
+.cert-card[data-center="true"] .cert-mark-tr{top:.6rem;right:.6rem}
+.cert-card[data-center="true"] .cert-mark-bl{bottom:.6rem;left:.6rem}
+.cert-card[data-center="true"] .cert-mark-br{bottom:.6rem;right:.6rem}
+
+.cert-paper{border-radius:6px;box-shadow:0 18px 38px -14px rgb(0 0 0/.75),0 3px 8px -2px rgb(0 0 0/.45),0 0 0 1px rgb(255 255 255/.14)}
+.cert-shot{border-radius:inherit;max-height:calc(var(--h) - var(--foot) - .5rem - 2 * var(--pad));max-width:calc(var(--w) - 1rem - 2 * var(--pad))}
+.cert-sheen{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
+.cert-sheen::before{content:"";position:absolute;top:-20%;bottom:-20%;left:0;width:42%;background:linear-gradient(100deg,transparent,rgb(255 255 255/.38),transparent);transform:translateX(-150%) skewX(-14deg)}
+.cert-card[data-center="true"] .cert-sheen::before{transform:translateX(330%) skewX(-14deg);transition:transform 1100ms cubic-bezier(.22,.8,.2,1) 280ms}
+.cert-seal{position:absolute;right:-.7rem;bottom:-.7rem;display:grid;place-items:center;width:2.1rem;height:2.1rem;border-radius:999px;color:#fff;background:radial-gradient(circle at 30% 22%,#7db4ff,#2563eb 72%);border:2px solid #0b1024;box-shadow:0 6px 14px -4px rgb(37 99 235/.7)}
+
+.cert-foot{display:flex;flex-direction:column;justify-content:center;gap:.4rem;flex-shrink:0;height:var(--foot);padding:.4rem .5rem .25rem}
 .cert-issuer{color:var(--color-neon-soft)}
-.cert-year{color:rgb(255 255 255/.85);background:rgb(255 255 255/.08);border:1px solid rgb(255 255 255/.16)}
-html[data-theme="light"] .cert-ambient{opacity:.4}
-html[data-theme="light"] .cert-shot{box-shadow:0 10px 30px -12px rgb(14 19 38/.35),0 0 0 1px rgb(14 19 38/.1)}
-html[data-theme="light"] .cert-foot{background:linear-gradient(180deg,rgb(var(--accent)/.1),rgb(255 255 255/.86));border-top-color:rgb(37 99 235/.22)}
+.cert-sep{width:3px;height:3px;flex-shrink:0;border-radius:999px;background:rgb(255 255 255/.35)}
+.cert-date{color:rgb(255 255 255/.6)}
+.cert-open{display:grid;place-items:center;flex-shrink:0;width:2rem;height:2rem;border-radius:999px;color:rgb(255 255 255/.6);border:1px solid rgb(255 255 255/.18);transition:background-color 350ms ease,color 350ms ease,border-color 350ms ease,transform 350ms cubic-bezier(.22,.8,.2,1)}
+.cert-card[data-center="true"] .cert-open{color:#fff;background:rgb(var(--accent));border-color:rgb(var(--accent))}
+.cert-card[data-center="true"]:hover .cert-open{transform:translate(2px,-2px)}
+
+html[data-theme="light"] .cert-mat{background:radial-gradient(120% 90% at 50% 0%,rgb(var(--accent)/.16),transparent 62%),rgb(255 255 255/.72);box-shadow:inset 0 0 0 1px rgb(37 99 235/.14),inset 0 -24px 40px -30px rgb(37 99 235/.25)}
+html[data-theme="light"] .cert-ambient{opacity:.22}
+html[data-theme="light"] .cert-dots{background-image:radial-gradient(rgb(14 19 38/.13) 1px,transparent 1.3px)}
+html[data-theme="light"] .cert-mark{border-color:rgb(37 99 235/.7)}
+html[data-theme="light"] .cert-paper{box-shadow:0 18px 38px -16px rgb(14 19 38/.45),0 3px 8px -2px rgb(14 19 38/.22),0 0 0 1px rgb(14 19 38/.1)}
+html[data-theme="light"] .cert-seal{border-color:#fff}
 html[data-theme="light"] .cert-issuer{color:#2563eb}
-html[data-theme="light"] .cert-year{color:rgb(14 19 38/.8);background:rgb(37 99 235/.08);border-color:rgb(37 99 235/.22)}
+html[data-theme="light"] .cert-sep{background:rgb(14 19 38/.3)}
+html[data-theme="light"] .cert-date{color:rgb(14 19 38/.6)}
+html[data-theme="light"] .cert-open{color:rgb(14 19 38/.6);border-color:rgb(37 99 235/.25)}
+html[data-theme="light"] .cert-card[data-center="true"] .cert-open{color:#fff;border-color:rgb(var(--accent))}
+@media (prefers-reduced-motion:reduce){.cert-sheen{display:none}.cert-mark,.cert-open{transition:none}}
 
 .cert-track{-webkit-mask-image:${TRACK_MASK};mask-image:${TRACK_MASK}}
 .cert-blur{position:absolute;top:0;bottom:0;width:9%;z-index:55;pointer-events:none}
@@ -521,9 +571,9 @@ ${BLUR_CSS}
   #work{padding-top:4.75rem !important;padding-bottom:.75rem !important;min-height:0 !important}
   #work .work-sub,#work .cert-hint-btn{display:none !important}
   #work .work-stage{--h:clamp(9.5rem,calc(100svh - 11.5rem),17rem) !important;--w:min(46vw,calc(var(--h) * 1.7)) !important;height:calc(var(--h) + 1rem) !important}
-  #work .cert-foot{height:3.25rem !important;padding-top:.4rem !important;padding-bottom:.4rem !important}
-  #work .cert-foot h3{-webkit-line-clamp:1 !important;font-size:.85rem !important;margin-top:0 !important}
-  #work .cert-eyebrow{display:none !important}
+  #work .cert-card{--foot:3.1rem;--pad:.6rem}
+  #work .cert-eyebrow,#work .cert-open,#work .cert-mark{display:none !important}
+  #work .cert-foot h3{-webkit-line-clamp:1 !important;font-size:.85rem !important}
   #work .cert-hint{margin-top:.25rem !important;gap:.5rem !important}
 }
 `
