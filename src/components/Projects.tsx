@@ -362,9 +362,6 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
                         <div className="certificate-grid-flip-target cert-paper relative" data-flip-id={`cert-${id}`} data-flip-own-radius>
                           <img src={p!.image} alt={`${p!.title} certificate`} draggable={false} className="cert-shot block h-auto w-auto" />
                           <span aria-hidden="true" className="cert-sheen" />
-                          <span aria-hidden="true" className="cert-seal">
-                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7" /></svg>
-                          </span>
                         </div>
                       )
                     ) : (
@@ -536,7 +533,6 @@ html[data-theme="light"] .cert-viewall-chip{color:rgb(14 19 38/.8);background:rg
 .cert-sheen{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
 .cert-sheen::before{content:"";position:absolute;top:-20%;bottom:-20%;left:0;width:42%;background:linear-gradient(100deg,transparent,rgb(255 255 255/.38),transparent);transform:translateX(-150%) skewX(-14deg)}
 .cert-card[data-center="true"] .cert-sheen::before{transform:translateX(330%) skewX(-14deg);transition:transform 1100ms cubic-bezier(.22,.8,.2,1) 280ms}
-.cert-seal{position:absolute;right:-.7rem;bottom:-.7rem;display:grid;place-items:center;width:2.1rem;height:2.1rem;border-radius:999px;color:#fff;background:radial-gradient(circle at 30% 22%,#7db4ff,#2563eb 72%);border:2px solid #0b1024;box-shadow:0 6px 14px -4px rgb(37 99 235/.7)}
 
 .cert-foot{display:flex;flex-direction:column;justify-content:center;gap:.4rem;flex-shrink:0;height:var(--foot);padding:.4rem .5rem .25rem}
 .cert-issuer{color:var(--color-neon-soft)}
@@ -551,8 +547,7 @@ html[data-theme="light"] .cert-ambient{opacity:.22}
 html[data-theme="light"] .cert-dots{background-image:radial-gradient(rgb(14 19 38/.13) 1px,transparent 1.3px)}
 html[data-theme="light"] .cert-mark{border-color:rgb(37 99 235/.7)}
 html[data-theme="light"] .cert-paper{box-shadow:0 18px 38px -16px rgb(14 19 38/.45),0 3px 8px -2px rgb(14 19 38/.22),0 0 0 1px rgb(14 19 38/.1)}
-html[data-theme="light"] .cert-seal{border-color:#fff}
-html[data-theme="light"] .cert-issuer{color:#2563eb}
+html[data-theme="light"] html[data-theme="light"] .cert-issuer{color:#2563eb}
 html[data-theme="light"] .cert-sep{background:rgb(14 19 38/.3)}
 html[data-theme="light"] .cert-date{color:rgb(14 19 38/.6)}
 html[data-theme="light"] .cert-open{color:rgb(14 19 38/.6);border-color:rgb(37 99 235/.25)}
