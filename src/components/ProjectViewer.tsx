@@ -1133,6 +1133,7 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
                     key={idx}
                     type="button"
                     onClick={() => showPanel(idx)}
+                    data-cursor-hide
                     className={`h-2 rounded-full transition-all duration-300 ${
                       activeIdx === idx
                         ? 'w-6 bg-neon shadow-[0_0_10px_rgba(61,139,255,0.8)]'
@@ -1175,3 +1176,5 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     </div>
   )
 }
+
+successfully downloaded text file (SHA: fcc3c1b2c64e2aa4d15a4f775f365230384f3511)
