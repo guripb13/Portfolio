@@ -55,6 +55,10 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   const cardEls = useRef<(HTMLDivElement | null)[]>([])
   const activeRef = useRef(0)
   const suppress = useRef(false)               // swallow the click that follows a drag
+  const thumbRef = useRef<HTMLSpanElement>(null)   // the blue bar of the scrubber under the carousel
+  const trackRef = useRef<HTMLDivElement>(null)    // the line the dots and the blue bar sit on
+  const rail = useRef({ down: false, offset: 0, last: 0 })
+  const [scrubbing, setScrubbing] = useState(false)
   const firstRun = useRef(true)
   // pos: where the cards visually are (fractional while moving, 1.5 = halfway between card 1 and 2)
   // target: where they are heading, vel: speed in cards per second, dragPos: where the finger wants them
@@ -88,6 +92,7 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   }
   const layout = (pos: number) => {
     cardEls.current.forEach((el, i) => { if (el) placeCard(el, i - pos) })
+    if (thumbRef.current) thumbRef.current.style.left = `${(clamp(pos) / MAX) * 100}%`
     const a = Math.round(clamp(pos))
     if (a !== activeRef.current) {
       activeRef.current = a
@@ -249,6 +254,48 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
     s.target = target
     s.vel = Math.max(-14, Math.min(14, (-v * 1000) / d.pitch)) // keep the speed of the hand: the spring carries on from it
     if (reduced) { s.pos = target; s.vel = 0; layout(s.pos) } else start()
+  }
+
+  /* ── Scrubber under the carousel: drag the blue bar (or anywhere on the rail), tap a dot to jump ── */
+  const scrubTo = (x: number) => {
+    const box = trackRef.current?.getBoundingClientRect()
+    if (!box || box.width < 1) return
+    const f = clamp(((x + rail.current.offset - box.left) / box.width) * MAX)
+    rail.current.last = f
+    const s = m.current
+    if (reduced) { s.pos = f; s.vel = 0; layout(f); return }
+    s.dragging = true
+    s.dragPos = f
+    start()
+  }
+  const onRailDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const r = rail.current
+    const thumb = thumbRef.current?.getBoundingClientRect()
+    // Grabbing the bar itself keeps it under the pointer (no jump); anywhere else it moves to the pointer
+    const cx = thumb ? thumb.left + thumb.width / 2 : e.clientX
+    r.offset = Math.abs(e.clientX - cx) <= 24 ? cx - e.clientX : 0
+    r.down = true
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    setScrubbing(true)
+    scrubTo(e.clientX)
+  }
+  const onRailMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (rail.current.down) scrubTo(e.clientX)
+  }
+  const onRailUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = rail.current
+    if (!r.down) return
+    r.down = false
+    e.currentTarget.releasePointerCapture?.(e.pointerId)
+    setScrubbing(false)
+    go(Math.round(r.last)) // settle on the nearest card
+  }
+  const onRailKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); step(1) }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); step(-1) }
+    else if (e.key === 'Home') { e.preventDefault(); go(0) }
+    else if (e.key === 'End') { e.preventDefault(); go(MAX) }
   }
 
   const arrowBase =
@@ -442,18 +489,40 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
         </button>
 
         {/* Progress dots */}
-        <div className="flex items-center gap-1.5" role="tablist" aria-label="Choose a certificate">
-          {Array.from({ length: total }, (_, i) => (
-            <button
-              key={i}
-              type="button"
-              role="tab"
-              aria-selected={i === active}
-              aria-label={i === LAST ? 'View all card' : `Certificate ${i + 1}`}
-              onClick={() => go(i)}
-              className={`h-1.5 rounded-full transition-all duration-300 ${i === active ? 'w-6 bg-neon' : 'w-1.5 bg-white/25 hover:bg-white/45'}`}
+        {/* 48px-tall rail = the touch target Google / Material recommend. The blue bar is a draggable thumb. */}
+        <div
+          role="slider"
+          data-cursor
+          tabIndex={0}
+          aria-label="Choose a certificate"
+          aria-orientation="horizontal"
+          aria-valuemin={1}
+          aria-valuemax={total}
+          aria-valuenow={active + 1}
+          aria-valuetext={active === LAST ? 'View all card' : `Certificate ${active + 1} of ${projects.length}`}
+          onKeyDown={onRailKey}
+          onPointerDown={onRailDown}
+          onPointerMove={onRailMove}
+          onPointerUp={onRailUp}
+          onPointerCancel={onRailUp}
+          style={{ touchAction: 'pan-y' }}
+          className="relative h-12 w-[min(100%,20rem)] cursor-pointer select-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+        >
+          <div ref={trackRef} className="absolute inset-y-0 left-4 right-4">
+            {Array.from({ length: total }, (_, i) => (
+              <span
+                key={i}
+                aria-hidden="true"
+                className="absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/25"
+                style={{ left: `${(i / MAX) * 100}%` }}
+              />
+            ))}
+            <span
+              ref={thumbRef}
+              aria-hidden="true"
+              className={`absolute top-1/2 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-neon shadow-[0_0_14px_rgb(var(--accent)/.5)] transition-[height] duration-150 ${scrubbing ? 'h-3.5 cursor-grabbing' : 'h-2.5 cursor-grab'}`}
             />
-          ))}
+          </div>
         </div>
       </div>
     </div>
