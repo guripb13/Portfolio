@@ -90,6 +90,13 @@ html .hcx-root[data-open="true"] .header-toggle-pair > .hdr-btn:last-child:focus
   border-radius: var(--hp-ri) var(--hp-full) var(--hp-ri) var(--hp-ri);
 }
 html .hcx-root[data-open="true"] .header-toggle-pair > .hdr-btn:last-child { border-color: var(--hp-bd-on) !important; }
+/* The Theme half joins the list too: the list opens right under it, so its bottom-left corner takes the same gentle radius
+ * as the first row below it (the Options half already does). Same radius transition as the rest, so the corner eases open
+ * and closed together with the list; only its top-left stays a full pill. */
+html .hcx-root[data-open="true"] .header-toggle-pair > .hdr-btn:first-child,
+html .hcx-root[data-open="true"] .header-toggle-pair > .hdr-btn:first-child:focus-visible {
+  border-radius: var(--hp-full) var(--hp-ri) var(--hp-ri) var(--hp-ri);
+}
 
 /* The list takes no space in the bar (absolute), so the nav pill can never be pushed off-centre or covered sideways. */
 .hcx-tray {
