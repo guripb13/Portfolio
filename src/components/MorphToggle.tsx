@@ -302,7 +302,7 @@ export default function MorphToggle({ className = '' }: { className?: string }) 
               </div>
               <div className="mo-labels" aria-hidden="true">
                 {MORPH_MODES.map((m, i) => (
-                  <span key={m} className="mo-lab" data-on={i === idx} data-pos={i === 0 ? 'start' : i === last ? 'end' : 'mid'}>
+                  <span key={m} className="mo-lab" data-on={i === idx} style={{ left: `${(i / last) * 100}%` }}>
                     {COPY[m].row}
                   </span>
                 ))}
