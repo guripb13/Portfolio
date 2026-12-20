@@ -52,17 +52,17 @@ const IS_LITE =
 
 /* gradient per blob: [head, body, tail] */
 const GRADS: Array<[string, string, string]> = [
-  ['#dbe7f7', '#a9bde0', '#7f9dc9'], // cool porcelain blue
-  ['#d2e2f4', '#96b6dc', '#6f96c5'], // quiet sky blue
-  ['#dde5f4', '#abb9d5', '#879ab8'], // matching muted slate
-  ['#d5dfef', '#9dadc9', '#7a8daf'], // soft blue-grey
+  ['#2f7bff', '#5b9bff', '#93bdff'], // the site's blue: vivid head, lighter body, pale tail that fades to transparent
+  ['#3b86ff', '#66a2ff', '#9cc4ff'],
+  ['#2a72f5', '#5896fb', '#8db7ff'],
+  ['#4a90ff', '#70a9ff', '#a3c8ff'],
 ]
 
 /* ───────── One-piece ball: round front + body + pointed tail = ONE path, ONE gradient ─────────
    There is no separate circle and no separate tail layer any more, so nothing can overlap.
    The ball itself is the motion: the faster it moves, the longer its own tail gets. */
-const TAIL_TIME = 0.9     // seconds of travelled path the tail covers (the "shutter time"); longer = longer tail
-const TAIL_MAX_LEN = 62   // cap (viewBox units) so the fast exit spin never draws a full ring
+const TAIL_TIME = 1.2     // seconds of travelled path the tail covers (the "shutter time"); longer = longer tail
+const TAIL_MAX_LEN = 78   // cap (viewBox units) so the fast exit spin never draws a full ring
 const TAIL_TAPER = 1.1    // shape of the point: 1 = straight cone, higher = sharper needle-like point
 const TAIL_V0 = 6         // speed (units/s) where the tail starts to grow...
 const TAIL_V1 = 40        // ...and where it is fully formed
@@ -70,7 +70,7 @@ const TAIL_STEPS = IS_LITE ? 16 : 26 // points along the tail (more = smoother c
 const BODY_STEPS = IS_LITE ? 6 : 10  // points along the rounded body
 const DOTS = [{}, {}, {}, {}] // one per blob; colours live in GRADS
 const GRAD_STOPS = 11    // colour stops per ball; more = a smoother, more even colour change from front to tail tip
-const FADE_FROM = 0.25   // where along the ball (0 = front, 1 = tail tip) the tail starts to fade out
+const FADE_FROM = 0.04   // where along the ball (0 = front, 1 = tail tip) the tail starts to fade out
 
 /* progress + status text */
 const MSG_MS = 800                 // how long each status word stays before the next one fades in
