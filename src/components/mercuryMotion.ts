@@ -64,7 +64,6 @@ export class MercuryMotion {
   private last = 0
   private acc = 0
   private interactive = false
-  private glowTimer = 0
   private pathKey = ''
   private neckWas = false
   private hiddenWas = true
@@ -87,7 +86,6 @@ export class MercuryMotion {
   to(t: 0 | 1) {
     const was = this.target
     this.target = t
-    if (t === 0) this.stopGlow()
     if (this.reduced) {
       this.snap(t)
       return
@@ -106,7 +104,6 @@ export class MercuryMotion {
     this.raf = 0
     this.ro.disconnect()
     window.removeEventListener('resize', this.measure)
-    this.stopGlow()
     this.els.host.classList.remove('is-moving')
   }
 
@@ -236,7 +233,6 @@ export class MercuryMotion {
     this.neckWas = false
     this.hiddenWas = t === 0
     this.render()
-    if (t === 1) this.playGlow()
   }
 
   // ───────── drawing ─────────
@@ -253,7 +249,7 @@ export class MercuryMotion {
     const sy = 1 / sx
 
     wrap.style.transform = `translate3d(${(-D * p).toFixed(2)}px, 0, 0) scale(${(q * sx).toFixed(4)}, ${(q * sy).toFixed(4)})`
-    // The arrow and ring fade in once the droplet is clear of the pill (the glass of the droplet itself is part of the outline)
+    // The arrow fades in once the droplet is clear of the pill (the glass of the droplet itself is part of the outline)
     const wrapOpacity = smooth((p - 0.12) / 0.42)
     wrap.style.opacity = wrapOpacity.toFixed(3)
     wrap.style.visibility = wrapOpacity === 0 ? 'hidden' : 'visible'
@@ -301,21 +297,5 @@ export class MercuryMotion {
       btn.tabIndex = on ? 0 : -1
       btn.setAttribute('aria-hidden', on ? 'false' : 'true')
     }
-  }
-
-  // ───────── glow once it has landed ─────────
-  private playGlow() {
-    if (this.reduced) return
-    const { btn } = this.els
-    btn.classList.remove('is-glow')
-    void btn.offsetWidth // restart the animation
-    btn.classList.add('is-glow')
-    window.clearTimeout(this.glowTimer)
-    this.glowTimer = window.setTimeout(() => btn.classList.remove('is-glow'), 2400)
-  }
-
-  private stopGlow() {
-    window.clearTimeout(this.glowTimer)
-    this.els.btn.classList.remove('is-glow')
   }
 }
