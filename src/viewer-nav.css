@@ -1,0 +1,79 @@
+/* ==========================================================================
+   PROJECT VIEWER · the Prev / dots / Next bar at the bottom
+   --------------------------------------------------------------------------
+   Imported by src/main.tsx after tint.css. Two things, both measured in a real browser:
+
+   1. CENTRING. On wide screens the bar is slid right so it sits under the certificate picture (ProjectViewer.tsx:
+      `.pv-controls-right { transform: translateX(25%) }`). 25% of the bar's own width is the middle of the RIGHT HALF of the
+      page, but the picture's column is the right half of a 12-column grid with a gap between columns, so its middle is
+      another gap / 4 further right: 14px on desktop (gap 3.5rem), 6px on a phone turned sideways (gap 1.5rem). The bar sat
+      that far left of the picture. The offset is now `25% + gap / 4`. The same rules, with the same selectors, as the
+      ones in ProjectViewer.tsx, plus the id so they win whatever the order of the stylesheets.
+
+   2. DOTS AND BAR = the certificate scrubber's (Projects.tsx: GEO_DESKTOP / GEO_TOUCH, .cert-dot, the blue bar).
+        mouse            dot 6px, 6px between dots, bar 28 x 10, the bar's neighbours 8px away from it
+        touch / < 768px  dot 8px, 12px between dots, bar 36 x 14, the bar's neighbours 17px away from it
+      Dots are white at 25% (dark) / ink at 30% (light), the bar is the accent colour with a 14px glow. Under 480px the dots
+      come closer together (6px), like the scrubber shrinks its pitch when the row would not fit, so the bar still fits
+      the screen next to Prev and Next. The bar replaces the dot of its slot, as in the scrubber.
+   ========================================================================== */
+
+@media (min-width: 1024px) {
+  html #project-viewer-modal .pv-controls.pv-controls-right { transform: translateX(calc(25% + .875rem)); }
+}
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 1023px) {
+  html #project-viewer-modal .pv-controls.pv-controls-right { transform: translateX(calc(25% + .375rem)); }
+}
+
+html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
+  --vn-dot: 6px; --vn-gap: 6px; --vn-bar-w: 28px; --vn-bar-h: 10px; --vn-extra: 2px;
+}
+@media (pointer: coarse), (max-width: 767px) {
+  html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
+    --vn-dot: 8px; --vn-gap: 12px; --vn-bar-w: 36px; --vn-bar-h: 14px; --vn-extra: 5px;
+  }
+}
+@media (max-width: 479px) {
+  html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
+    --vn-gap: 6px; --vn-extra: 2px;
+  }
+}
+
+/* Prev and Next the same width, so the dots sit in the exact middle of the bar */
+html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > button {
+  min-width: 4.5rem;
+  text-align: center;
+}
+
+html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div {
+  gap: var(--vn-gap);
+  align-items: center;
+}
+html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button {
+  flex: none;
+  width: var(--vn-dot);
+  height: var(--vn-dot);
+  background: rgb(255 255 255 / .25);
+  box-shadow: none;
+}
+html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button:hover {
+  background: rgb(255 255 255 / .5);
+}
+html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button[class*="bg-neon"] {
+  width: var(--vn-bar-w);
+  height: var(--vn-bar-h);
+  margin-inline: var(--vn-extra);
+  background: rgb(var(--accent));
+  box-shadow: 0 0 14px rgb(var(--accent) / .5);
+}
+/* the bar is at the very start or end of the row: nothing on the outer side to keep away from */
+html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button[class*="bg-neon"]:first-child { margin-left: 0; }
+html #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button[class*="bg-neon"]:last-child { margin-right: 0; }
+
+/* light theme: the same dot colour as the certificate scrubber */
+html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button:not([class*="bg-neon"]) {
+  background: rgb(14 19 38 / .3);
+}
+html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button:not([class*="bg-neon"]):hover {
+  background: rgb(14 19 38 / .5);
+}
