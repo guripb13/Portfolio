@@ -1,0 +1,50 @@
+/* ==========================================================================
+   TINT drag bar: the same recessed groove, blue fill and glassy knob as the Morph switch (mo.css), but continuous 0-100.
+   Imported by TintSettings.tsx. Behaviour (slow = live percent, fast = wait until the knob settles) is in that component.
+   ========================================================================== */
+.tn-panel{
+  --tn-blue: 61 139 255;
+  --tn-groove: linear-gradient(180deg, rgb(0 0 0 / .42), rgb(255 255 255 / .05));
+  --tn-groove-ring: rgb(255 255 255 / .1);
+  --tn-knob-bg: radial-gradient(circle at 34% 28%, #fff 0%, rgb(226 235 250) 45%, rgb(163 186 224) 100%);
+  --tn-knob-sh: 0 4px 10px rgb(0 0 0 / .45);
+}
+html[data-theme="light"] .tn-panel{
+  --tn-groove: linear-gradient(180deg, rgb(15 23 42 / .16), rgb(15 23 42 / .05));
+  --tn-groove-ring: rgb(15 23 42 / .12);
+  --tn-knob-bg: radial-gradient(circle at 34% 28%, #fff 0%, rgb(244 247 252) 55%, rgb(214 224 240) 100%);
+  --tn-knob-sh: 0 4px 10px rgb(15 23 42 / .22);
+}
+
+.tn-sw{ padding: .55rem 1.35rem .2rem; touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.tn-track{ position: relative; height: 1.9rem; }
+.tn-track::before{
+  content: ""; position: absolute; left: -.95rem; right: -.95rem; top: 50%; height: .8rem; margin-top: -.4rem; border-radius: 999px;
+  background: var(--tn-groove); box-shadow: inset 0 1px 3px rgb(0 0 0 / .4), 0 0 0 1px var(--tn-groove-ring), 0 1px 0 rgb(255 255 255 / .06);
+}
+.tn-fill{
+  position: absolute; left: -.95rem; right: -.95rem; top: 50%; height: .8rem; margin-top: -.4rem; border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgb(var(--tn-blue) / .35) 45%, rgb(var(--tn-blue) / .95) 100%);
+  clip-path: inset(0 calc((1 - var(--tn-f)) * (100% - 1.9rem) + .95rem) 0 0 round 999px);
+}
+/* a small notch marks the default */
+.tn-mark{
+  position: absolute; top: 50%; left: calc(var(--tn-d) * 100%); width: 2px; height: 1.1rem; margin: -.55rem 0 0 -1px; border-radius: 2px;
+  background: var(--tn-dim); opacity: .6; pointer-events: none;
+}
+.tn-knob{
+  position: absolute; top: 50%; left: calc(var(--tn-f) * 100%); width: 1.7rem; height: 1.7rem; margin: -.85rem 0 0 -.85rem; border-radius: 50%;
+  background: var(--tn-knob-bg); cursor: grab; box-shadow: var(--tn-knob-sh), inset 0 1px 0 #fff;
+  transition: transform .2s ease, box-shadow .25s ease;
+}
+.tn-sw[data-drag="true"] .tn-knob{ transform: scale(1.1); cursor: grabbing; }
+.tn-knob:focus-visible{ outline: 2px solid var(--color-neon-soft); outline-offset: 3px; }
+.tn-ends{ position: relative; height: 1.1rem; margin-top: .25rem; font-size: .64rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--tn-dim); }
+.tn-ends span{ position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+
+/* dragging too fast: the percent shown is the last one applied, dimmed, until the knob settles */
+.tn-value{ transition: opacity .15s ease; }
+.tn-value[data-wait="true"]{ opacity: .5; }
+
+@media (prefers-reduced-motion: reduce){ .tn-knob, .tn-value{ transition-duration: 0s !important; } }
+html.lite-mode .tn-knob, html.lite-mode .tn-value{ transition-duration: 0s !important; }

@@ -5,13 +5,14 @@ import {
   useId,
   useRef,
   useState,
-  type ChangeEvent,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { OptionsOpenContext } from './HeaderControls'
 import { TINT_MAX, TINT_MIN, getTintDefault, resetTint, setTint, useTint } from '../lib/tintSettings'
+import '../tint-drag.css'
 
 interface TintSettingsProps {
   /** Classes of the row button, so it carries the same look as the other rows of the Options list (e.g. "hdr-btn") */
@@ -24,6 +25,11 @@ const EDGE = 12 // px kept free between the panel and the screen edge
 const PANEL_FULL_H = 340 // px, about how tall the panel is when nothing needs to scroll
 const PHONE_MAX = 767 // px, same breakpoint as the rest of the site
 const CLOSE_MS = 220 // matches the closing transition in tint.css
+/* Dragging the knob: slower than SLOW_PER_S (percent per second, smoothed) applies every percent live. Faster than that, the
+   site waits and applies the value once the knob has settled (no movement for SETTLE_MS) or is let go. */
+const SLOW_PER_S = 90
+const SETTLE_MS = 140
+const MIN_DT = 8 // ms, so two events fired in the same frame do not look infinitely fast
 
 type Place = 'side' | 'below'
 
@@ -128,7 +134,7 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
 
   // Keyboard users land on the slider as soon as the panel is open
   useEffect(() => {
-    if (shown) panelRef.current?.querySelector<HTMLInputElement>('input[type="range"]')?.focus({ preventScroll: true })
+    if (shown) panelRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus({ preventScroll: true })
   }, [shown])
 
   // Close on: a click outside, Escape, scrolling away, resizing, or the page gliding to another section
@@ -167,7 +173,7 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
   const onPanelKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Tab') return
     const items = Array.from(
-      panelRef.current?.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled]):not([tabindex="-1"])') ?? [],
+      panelRef.current?.querySelectorAll<HTMLElement>('[role="slider"], button:not([disabled]):not([tabindex="-1"])') ?? [],
     )
     if (!items.length) return
     const first = items[0]
@@ -182,11 +188,77 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
     }
   }
 
-  const onChange = (e: ChangeEvent<HTMLInputElement>) => setTint(Number(e.target.value))
+  // The draggable bar (same look as the Morph switch). The knob follows the finger at once; the site follows by speed.
+  const trackRef = useRef<HTMLDivElement>(null)
+  const motion = useRef({ t: 0, v: 0, speed: 0, f: 0, timer: 0 })
+  const [dragFrac, setDragFrac] = useState<number | null>(null) // 0..1 while the knob is held
+  const [waiting, setWaiting] = useState(false) // dragging too fast: the site waits for the knob to settle
+
+  const commit = useCallback((f: number) => {
+    window.clearTimeout(motion.current.timer)
+    setWaiting(false)
+    setTint(Math.round(f * TINT_MAX))
+  }, [])
+  useEffect(() => () => window.clearTimeout(motion.current.timer), [])
+
+  const fracAt = (clientX: number) => {
+    const r = trackRef.current?.getBoundingClientRect()
+    if (!r || r.width <= 0) return tint / TINT_MAX
+    return Math.min(1, Math.max(0, (clientX - r.left) / r.width))
+  }
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const f = fracAt(e.clientX)
+    const m = motion.current
+    m.t = performance.now()
+    m.v = f * TINT_MAX
+    m.speed = 0
+    m.f = f
+    setDragFrac(f)
+    commit(f) // a tap or the first touch applies at once
+  }
+  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragFrac === null) return
+    const f = fracAt(e.clientX)
+    const m = motion.current
+    const now = performance.now()
+    const v = f * TINT_MAX
+    const inst = (Math.abs(v - m.v) / Math.max(MIN_DT, now - m.t)) * 1000
+    m.speed = m.speed * 0.5 + inst * 0.5 // smoothed, so one jittery event does not flip slow and fast
+    m.t = now
+    m.v = v
+    m.f = f
+    setDragFrac(f)
+    window.clearTimeout(m.timer)
+    if (m.speed <= SLOW_PER_S) {
+      commit(f) // slow: every percent is applied and shown as it changes
+    } else {
+      setWaiting(true) // fast: hold the site still until the knob comes to rest on one point
+      m.timer = window.setTimeout(() => commit(f), SETTLE_MS)
+    }
+  }
+  const onUp = () => {
+    if (dragFrac === null) return
+    commit(motion.current.f) // let go: apply the final point now
+    setDragFrac(null)
+  }
+  const onSliderKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    let next = tint
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = tint + 1
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = tint - 1
+    else if (e.key === 'PageUp') next = tint + 10
+    else if (e.key === 'PageDown') next = tint - 10
+    else if (e.key === 'Home') next = TINT_MIN
+    else if (e.key === 'End') next = TINT_MAX
+    else return
+    e.preventDefault()
+    setTint(next)
+  }
 
   const sliderVars = {
-    '--tn-frac': `${tint / TINT_MAX}`,
-    '--tn-def': `${tintDefault / TINT_MAX}`,
+    '--tn-f': dragFrac ?? tint / TINT_MAX,
+    '--tn-d': tintDefault / TINT_MAX,
   } as CSSProperties
 
   return (
@@ -252,7 +324,7 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
               <span className="tn-title" id={titleId}>
                 Tint
               </span>
-              <span className="tn-value" aria-hidden="true">
+              <span className="tn-value" data-wait={waiting} aria-hidden="true">
                 {tint}%
               </span>
             </div>
@@ -260,25 +332,37 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
               How much colour sits behind the glass buttons and boxes. 0 is fully clear, 100 is fully solid.
             </p>
 
-            <div className="tn-slider-wrap" style={sliderVars}>
-              <span className="tn-notch" aria-hidden="true" />
-              <input
-                type="range"
-                className="tn-slider"
-                min={TINT_MIN}
-                max={TINT_MAX}
-                step={1}
-                value={tint}
-                onChange={onChange}
-                aria-label="Tint"
-                aria-describedby={hintId}
-                aria-valuetext={`${tint} percent`}
-                data-cursor-hide
-              />
-            </div>
-            <div className="tn-scale" aria-hidden="true">
-              <span>Clear</span>
-              <span>Solid</span>
+            <div
+              className="tn-sw"
+              data-drag={dragFrac !== null}
+              data-wait={waiting}
+              style={sliderVars}
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+            >
+              <div className="tn-track" ref={trackRef}>
+                <span className="tn-fill" aria-hidden="true" />
+                <span className="tn-mark" aria-hidden="true" />
+                <div
+                  className="tn-knob"
+                  role="slider"
+                  tabIndex={0}
+                  data-cursor-hide
+                  aria-labelledby={titleId}
+                  aria-describedby={hintId}
+                  aria-valuemin={TINT_MIN}
+                  aria-valuemax={TINT_MAX}
+                  aria-valuenow={tint}
+                  aria-valuetext={`${tint} percent`}
+                  onKeyDown={onSliderKeyDown}
+                />
+              </div>
+              <div className="tn-ends" aria-hidden="true">
+                <span style={{ left: 0 }}>Clear</span>
+                <span style={{ left: '100%' }}>Solid</span>
+              </div>
             </div>
 
             {/* a live sample: a button and a box over some stripes, so the effect is visible even where the panel covers the page */}
