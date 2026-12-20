@@ -15,6 +15,7 @@ import './lib/tintSettings'
 import Loader from './components/Loader'
 import { resume } from './data/resume'
 import { canOpen, startSiteLoad } from './lib/siteLoad'
+import { initGlassGlare } from './lib/glassGlare'
 
 /*
  * LOADING FLOW
@@ -37,6 +38,9 @@ document.addEventListener('dragstart', (e) => {
   const t = e.target as Element | null
   if (t && t.closest && t.closest('a, button, [role="button"], img')) e.preventDefault()
 })
+
+/* The glare on every glass surface starts from the edge the mouse comes in from (see lib/glassGlare.ts) */
+initGlassGlare()
 
 /* Image priority: the portraits hold the ring below 100% until they are downloaded; certificates load afterwards, in display order */
 const PHOTOS = [resume.photo, resume.aboutPhoto]
