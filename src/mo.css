@@ -167,11 +167,11 @@ html[data-theme="light"] .mo-stop[data-on="true"]{ background: #fff; box-shadow:
 .mo-knob2{
   position: absolute; top: 50%; left: calc(var(--mo-f) * 100%); width: 1.7rem; height: 1.7rem; margin: -.85rem 0 0 -.85rem; border-radius: 50%;
   background: var(--mo-knob); cursor: grab;
-  box-shadow: 0 0 0 1px rgb(var(--mo-blue) / .55), 0 0 14px rgb(var(--mo-blue) / .45), var(--mo-knob-shadow), inset 0 1px 0 #fff;
+  box-shadow: var(--mo-knob-shadow), inset 0 1px 0 #fff;
   transition: left .34s cubic-bezier(.34, 1.4, .64, 1), transform .2s ease, box-shadow .25s ease;
 }
 .mo-sw[data-drag="true"] .mo-knob2{ transition: transform .2s ease, box-shadow .25s ease; transform: scale(1.1); cursor: grabbing;
-  box-shadow: 0 0 0 1px rgb(var(--mo-blue) / .7), 0 0 20px rgb(var(--mo-blue) / .6), var(--mo-knob-shadow), inset 0 1px 0 #fff; }
+  box-shadow: var(--mo-knob-shadow), inset 0 1px 0 #fff; }
 .mo-sw[data-drag="true"] .mo-fill{ transition: none; }
 .mo-knob2:focus-visible{ outline: 2px solid var(--color-neon-soft); outline-offset: 3px; }
 .mo-labels{ position: relative; height: 1.1rem; margin-top: .25rem; font-size: .7rem; font-weight: 600; color: var(--mo-dim); }
