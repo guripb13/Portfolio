@@ -106,7 +106,8 @@ function TextScroller({ children }: { children: ReactNode }) {
 const LANDSCAPE_CSS = `
 .pv-controls{transition:transform .65s cubic-bezier(.22,1,.36,1)}
 @media (min-width:1024px){
-  .pv-controls-right{transform:translateX(25%)}
+  /* centre of the right-hand column: 75% of the row + a quarter of the 3.5rem column gap */
+  .pv-controls-right{transform:translateX(calc(25% + .875rem))}
 }
 @media (orientation:landscape) and (max-height:520px) and (max-width:1023px){
   .pv-header{position:absolute !important;left:0;right:0;top:0;padding:.5rem 1.25rem !important;pointer-events:none}
@@ -131,7 +132,7 @@ const LANDSCAPE_CSS = `
   .pv-footer{position:absolute !important;left:0;right:0;bottom:.5rem !important;padding:0 1.25rem !important}
   .pv-footer-inner{display:grid !important;grid-template-columns:repeat(12,minmax(0,1fr));gap:1.5rem}
   .pv-controls{grid-column:1 / -1 !important}
-  .pv-controls-right{transform:translateX(25%)}
+  .pv-controls-right{transform:translateX(calc(25% + .375rem))} /* the same, with this layout's 1.5rem gap */
   .viewer-controls-bar nav button{white-space:nowrap} /* keeps "← Prev" and "Next →" on one line */
   .pv-close{overflow-y:auto !important;padding:3.25rem 2.5rem .75rem !important} /* 2.5rem left + right keeps the conclusion card off the screen edges */
   .pv-close-card{padding:1.1rem 1.5rem !important}
@@ -140,12 +141,188 @@ const LANDSCAPE_CSS = `
   .pv-close-card > div{margin-top:.9rem !important}
   .pv-close-card .btn{padding:.55rem 1.1rem !important;font-size:.8rem !important}
 }
+/* page dots + blue bar: the same scrubber as the certificate carousel */
+.pv-dot{background:rgb(255 255 255/.25)}
+html[data-theme="light"] .pv-dot{background:rgb(14 19 38/.3)}
+.pv-rail{outline:none}
+.pv-rail::before{content:"";position:absolute;inset:-6px -4px}
+.pv-bubble{background:rgb(8 12 28/.9);color:#fff;border:1px solid rgb(255 255 255/.18);box-shadow:0 8px 20px -8px rgb(0 0 0/.6)}
+html[data-theme="light"] .pv-bubble{background:rgb(255 255 255/.97);color:#0e1326;border-color:rgb(37 99 235/.28);box-shadow:0 8px 20px -8px rgb(37 99 235/.45)}
 @media (prefers-reduced-motion:reduce){
   .pv-controls{transition:none}
 }
 /* while the certificate picture is flying, the real cards underneath must not react to the pointer */
 .project-viewer[data-flying="true"] .viewer-visual{pointer-events:none}
 `
+
+/* ───────── Page dots + blue bar ─────────
+ * The same scrubber as the certificate carousel on the home page: small dots, a blue bar that opens one gap in the row,
+ * drag the bar (or press a dot) to jump to a project, a bubble above the bar says which one you are on. Touch screens
+ * get roomier dots and a bigger bar. The viewer itself does the sliding between projects: this only picks the index. */
+interface ScrubGeo { touch: boolean; pitch: number; open: number; barHalf: number; pad: number; grab: number; dot: number }
+const SG_DESKTOP: ScrubGeo = { touch: false, pitch: 12, open: 26, barHalf: 14, pad: 12, grab: 24, dot: 6 }
+const SG_TOUCH: ScrubGeo = { touch: true, pitch: 20, open: 38, barHalf: 18, pad: 14, grab: 40, dot: 8 }
+const SG_MIN_PITCH = 6
+const sgDotX = (i: number, pos: number, g: ScrubGeo) => {
+  const k = (Math.max(-1, Math.min(1, i - pos)) + 1) / 2
+  return i * g.pitch + g.open * (k * k * (3 - 2 * k) - 0.5)
+}
+
+function ViewerScrubber({ total, active, onSelect, labelFor }: { total: number; active: number; onSelect: (i: number) => void; labelFor: (i: number) => string }) {
+  const MAXI = total - 1
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const thumbRef = useRef<HTMLSpanElement>(null)
+  const dotEls = useRef<(HTMLSpanElement | null)[]>([])
+  const [geo, setGeo] = useState<ScrubGeo>(SG_DESKTOP)
+  const geoRef = useRef(geo)
+  geoRef.current = geo
+  const [scrubbing, setScrubbing] = useState(false)
+  const [shown, setShown] = useState(active)
+  const vis = useRef({ v: active })                    // where the bar is drawn (fractional while it moves)
+  const rail = useRef({ down: false, offset: 0, last: active })
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const clamp = (v: number) => Math.max(0, Math.min(MAXI, v))
+
+  const layout = (p: number) => {
+    const g = geoRef.current
+    const cp = clamp(p)
+    if (thumbRef.current) thumbRef.current.style.left = `${cp * g.pitch}px`
+    dotEls.current.forEach((el, i) => {
+      if (!el) return
+      const x = sgDotX(i, cp, g)
+      el.style.transform = `translate(${x.toFixed(2)}px,-50%)`
+      // a dot the bar passes over fades out instead of peeking out from under its edge
+      el.style.opacity = String(Math.max(0, Math.min(1, (Math.abs(x - cp * g.pitch) - (g.barHalf - 2)) / 6)))
+    })
+  }
+  /** The bar glides to dot `to` (or jumps there when the OS asks for reduced motion) */
+  const glide = (to: number) => {
+    gsap.killTweensOf(vis.current)
+    if (prefersReducedMotion()) { vis.current.v = to; layout(to); return }
+    gsap.to(vis.current, { v: to, duration: 0.5, ease: 'power3.out', onUpdate: () => layout(vis.current.v) })
+  }
+
+  // Geometry: roomy on touch screens, compact with a mouse; the pitch shrinks only if the dots would not fit
+  useLayoutEffect(() => {
+    const el = wrapRef.current
+    const mq = window.matchMedia('(pointer: coarse)')
+    const update = () => {
+      const base = mq.matches ? SG_TOUCH : SG_DESKTOP
+      const avail = el?.clientWidth || MAXI * base.pitch + base.pad * 2
+      const pitch = Math.max(SG_MIN_PITCH, Math.min(base.pitch, (avail - base.pad * 2) / Math.max(MAXI, 1)))
+      const next: ScrubGeo = { ...base, pitch, open: base.open * (pitch / base.pitch) }
+      setGeo((g) => (g.touch === next.touch && Math.abs(g.pitch - next.pitch) < 0.05 ? g : next))
+    }
+    update()
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    if (el) ro?.observe(el)
+    mq.addEventListener?.('change', update)
+    return () => { ro?.disconnect(); mq.removeEventListener?.('change', update) }
+  }, [MAXI])
+  useLayoutEffect(() => { layout(vis.current.v) }, [geo, total]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The viewer moved to another project (buttons, keys, swipe, wheel): the bar follows
+  useEffect(() => {
+    if (!rail.current.down) { glide(active); setShown(active) }
+  }, [active]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { gsap.killTweensOf(vis.current) }, [])
+
+  const scrubTo = (x: number) => {
+    const box = trackRef.current?.getBoundingClientRect()
+    if (!box) return
+    const f = clamp((x + rail.current.offset - box.left) / geoRef.current.pitch)
+    rail.current.last = f
+    gsap.killTweensOf(vis.current)
+    vis.current.v = f
+    layout(f)
+    setShown(Math.round(f))
+  }
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const r = rail.current
+    const g = geoRef.current
+    const thumb = thumbRef.current?.getBoundingClientRect()
+    const grab = e.pointerType === 'mouse' ? g.grab : Math.max(g.grab, SG_TOUCH.grab)
+    const cx = thumb ? thumb.left + thumb.width / 2 : e.clientX
+    if (Math.abs(e.clientX - cx) <= grab) {
+      r.offset = cx - e.clientX // grabbing the bar itself: it stays under the pointer
+    } else {
+      // pressed beside the bar: take the dot that is really under the pointer (the dots are shifted around the bar)
+      const box = trackRef.current?.getBoundingClientRect()
+      let near = 0
+      let best = Infinity
+      dotEls.current.forEach((el, i) => {
+        if (!el) return
+        const q = el.getBoundingClientRect()
+        const dist = Math.abs(q.left + q.width / 2 - e.clientX)
+        if (dist < best) { best = dist; near = i }
+      })
+      r.offset = box ? box.left + near * g.pitch - e.clientX : 0
+    }
+    r.down = true
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    setScrubbing(true)
+    scrubTo(e.clientX)
+  }
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => { if (rail.current.down) scrubTo(e.clientX) }
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = rail.current
+    if (!r.down) return
+    r.down = false
+    e.currentTarget.releasePointerCapture?.(e.pointerId)
+    setScrubbing(false)
+    const target = Math.round(r.last)
+    glide(target)
+    if (target !== activeRef.current) onSelect(target)
+    // if the viewer could not switch (it is busy opening or closing) the bar goes back to the project that is on screen
+    window.setTimeout(() => { if (!rail.current.down) { glide(activeRef.current); setShown(activeRef.current) } }, 900)
+  }
+
+  const naturalW = MAXI * (geo.touch ? SG_TOUCH.pitch : SG_DESKTOP.pitch) + geo.pad * 2
+  return (
+    <div ref={wrapRef} aria-hidden="true" className="pv-scrub" style={{ width: naturalW, flex: '0 1 auto', minWidth: 0, height: '100%' }}>
+      <div
+        data-cursor-hide
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        className="pv-rail relative h-full w-full cursor-pointer select-none"
+        style={{ touchAction: 'pan-y', pointerEvents: 'auto', WebkitTapHighlightColor: 'transparent', WebkitTouchCallout: 'none' }}
+      >
+        <div ref={trackRef} className="absolute inset-y-0" style={{ left: geo.pad, right: geo.pad }}>
+          {Array.from({ length: total }, (_, i) => (
+            <span
+              key={i}
+              ref={(el) => { dotEls.current[i] = el }}
+              className="pv-dot absolute top-1/2 rounded-full"
+              style={{ width: geo.dot, height: geo.dot, left: -geo.dot / 2 }}
+            />
+          ))}
+          <span
+            ref={thumbRef}
+            style={{ width: geo.barHalf * 2 }}
+            className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-neon shadow-[0_0_14px_rgb(var(--accent)/.5)] transition-[height] duration-150 ${
+              scrubbing ? `${geo.touch ? 'h-5' : 'h-3.5'} cursor-grabbing` : `${geo.touch ? 'h-3.5' : 'h-2.5'} cursor-grab`
+            }`}
+          >
+            {/* bubble above the bar while dragging: says which project it is on */}
+            <span
+              className={`pv-bubble pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-[11px] leading-none transition-[opacity,transform] duration-150 ${
+                scrubbing ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0'
+              }`}
+              style={{ bottom: geo.touch ? 'calc(100% + 22px)' : 'calc(100% + 16px)' }}
+            >
+              {labelFor(shown)}
+            </span>
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipComplete, onCloseStart, onClose, onContact, onActiveIndexChange }: ProjectViewerProps) {
   const projects = resume.projects
@@ -1127,22 +1304,12 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
                 &larr; Prev
               </button>
 
-              <div className="flex items-center gap-1.5 px-2" aria-hidden="true">
-                {Array.from({ length: totalPanels }).map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => showPanel(idx)}
-                    data-cursor-hide
-                    className={`h-2 rounded-full transition-all duration-300 ${
-                      activeIdx === idx
-                        ? 'w-6 bg-neon shadow-[0_0_10px_rgba(61,139,255,0.8)]'
-                        : 'w-2 bg-white/25 hover:bg-white/50'
-                    }`}
-                    aria-label={idx < projects.length ? `Go to project ${idx + 1}` : 'Go to final panel'}
-                  />
-                ))}
-              </div>
+              <ViewerScrubber
+                total={totalPanels}
+                active={activeIdx}
+                onSelect={showPanel}
+                labelFor={(i) => (i < projects.length ? `${i + 1} / ${projects.length}` : 'Conclusion')}
+              />
 
               <button
                 type="button"
@@ -1176,3 +1343,5 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     </div>
   )
 }
+
+successfully downloaded text file (SHA: c11c47bff85eb40c160d78d4e2dd437070e16874)
