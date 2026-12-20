@@ -1343,5 +1343,3 @@ export default function ProjectViewer({ initialIndex, isOpen, flipState, onFlipC
     </div>
   )
 }
-
-successfully downloaded text file (SHA: c11c47bff85eb40c160d78d4e2dd437070e16874)
