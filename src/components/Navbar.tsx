@@ -13,6 +13,7 @@ import HeaderControls from './HeaderControls'
 import AnimationsToggle from './AnimationsToggle'
 import CursorSettings from './CursorSettings'
 import MorphToggle from './MorphToggle'
+import { getMorphMode } from '../lib/morphSettings'
 import TintSettings from './TintSettings'
 
 import ShareButton from './ShareButton'
@@ -831,7 +832,7 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
     morphNames.current.forEach(clearMorphName)
     morphNames.current = []
     morphToken.current++
-    document.documentElement.classList.remove('nav-morph', 'nav-morph-lite', 'nav-glide-lite')
+    document.documentElement.classList.remove('nav-morph', 'nav-morph-lite', 'nav-glide-lite', 'morph-allow')
 
     // Stop any existing transition
     if (glideRef.current) {
@@ -853,7 +854,10 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
     const currentY = window.scrollY
     const targetY = currentY + el.getBoundingClientRect().top
     const distance = Math.abs(targetY - currentY)
-    if (distance < 2) return // already there: no blur flash for nothing
+    // Clicking the button of the section you are already on: nothing to scroll, but with Morph on ("same" or "all") its cards
+    // and headings morph in place. Otherwise: already there, no blur flash for nothing.
+    const sameMorph = fromIdx === toIdx && getMorphMode() !== 'off' && canViewTransition()
+    if (distance < 2 && !sameMorph) return
 
     // Set gliding state to freeze cursor interactivity until destination is reached and blur is removed
     document.documentElement.setAttribute('data-nav-gliding', 'true')
@@ -882,6 +886,7 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
       root.style.setProperty('--nav-morph-blur', `${rootBlur}px`)
       root.style.setProperty('--nav-morph-pair-blur', `${pairBlur}px`)
       root.classList.add('nav-morph')
+      if (sameMorph) root.classList.add('morph-allow') // keeps the morph names even though Morph is not "all"
       if (window.innerWidth < 768) root.classList.add('nav-morph-lite')
       lockSpy(morphMs + 500)
 
@@ -923,7 +928,7 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
         if (runId !== morphToken.current) return
         morphNames.current.forEach(clearMorphName)
         morphNames.current = []
-        root.classList.remove('nav-morph', 'nav-morph-lite')
+        root.classList.remove('nav-morph', 'nav-morph-lite', 'morph-allow')
         root.removeAttribute('data-nav-gliding')
         window.dispatchEvent(new CustomEvent('nav-glide-end', { detail: { id } }))
         window.setTimeout(unlockSpy, 50)
@@ -1353,12 +1358,12 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
           : undefined}
       >
         <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-center md:grid-cols-[1fr_auto_1fr]">
-          {/* LEFT: one collapsed button. Left half = Theme, right half = Options (opens a list DOWNWARD: Animations, Cursor, Tint, Morph, and any button added later) */}
+          {/* LEFT: one collapsed button. Left half = Theme, right half = Options (opens a list DOWNWARD: Animations, Tint, Cursor, Morph, and any button added later) */}
           <div className="hidden md:flex justify-start">
             <HeaderControls>
               <AnimationsToggle className="hdr-btn" />
-              {animationsOn && <CursorSettings className="hdr-btn" enabled={customCursorEnabled} onToggle={onCustomCursorToggle} />}
               <TintSettings className="hdr-btn" />
+              {animationsOn && <CursorSettings className="hdr-btn" enabled={customCursorEnabled} onToggle={onCustomCursorToggle} />}
               {animationsOn && <MorphToggle className="hdr-btn" />}
             </HeaderControls>
           </div>
