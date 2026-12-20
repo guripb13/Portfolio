@@ -39,13 +39,13 @@ export default function HeaderControls({ children }: HeaderControlsProps) {
       const n = e.target as Element | null
       if (n && rootRef.current?.contains(n)) return
       // the Cursor and Tint settings panels live in <body>, but they belong to the list
-      if (n?.closest?.('.cs-panel, .tn-panel')) return
+      if (n?.closest?.('.cs-panel, .tn-panel, .mo-panel')) return
       setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       // while the Cursor or Tint panel is open, this Escape closes that panel first
-      if (document.querySelector('.cs-panel[data-state="open"], .tn-panel[data-state="open"]')) return
+      if (document.querySelector('.cs-panel[data-state="open"], .tn-panel[data-state="open"], .mo-panel[data-state="open"]')) return
       if (rootRef.current?.contains(document.activeElement)) launcherRef.current?.focus()
       setOpen(false)
     }
