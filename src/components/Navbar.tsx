@@ -854,10 +854,10 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
     const currentY = window.scrollY
     const targetY = currentY + el.getBoundingClientRect().top
     const distance = Math.abs(targetY - currentY)
-    // Clicking the button of the section you are already on: nothing to scroll, but with Morph on ("same" or "all") its cards
-    // and headings morph in place. Otherwise: already there, no blur flash for nothing.
+    // Already there: nothing to adjust, so no morph and no blur flash. (Clicking the button of the section you are on morphs
+    // only when the page has to be put back in place, i.e. you scrolled away from its top.)
+    if (distance < 2) return
     const sameMorph = fromIdx === toIdx && getMorphMode() !== 'off' && canViewTransition()
-    if (distance < 2 && !sameMorph) return
 
     // Set gliding state to freeze cursor interactivity until destination is reached and blur is removed
     document.documentElement.setAttribute('data-nav-gliding', 'true')
