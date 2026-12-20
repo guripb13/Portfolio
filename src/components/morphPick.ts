@@ -22,8 +22,11 @@ export const clearMorphName = (el: HTMLElement) => el.style.removeProperty('view
  */
 export function pickMorphElements(scope: HTMLElement | null, selector: string, max: number, needVisible: boolean): HTMLElement[] {
   if (!scope) return []
-  // About: only its "A bit about me" heading morphs, never its cards (one element at a time)
-  if (scope.id === 'about' && selector === MORPH_CARD) return []
+  // About: only ONE card morphs, the main "A bit about me" card (its heading travels inside it). The other cards just dissolve.
+  if (scope.id === 'about' && selector === MORPH_CARD) {
+    const intro = scope.querySelector<HTMLElement>('[data-step="intro"]')
+    return intro ? [intro] : []
+  }
   const vh = window.innerHeight
   const onScreen = (el: HTMLElement) => {
     const r = el.getBoundingClientRect()
