@@ -1,4 +1,14 @@
-import { useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { OptionsOpenContext } from './HeaderControls'
 import { MORPH_DEFAULT, MORPH_MODES, setMorphMode, useMorphMode, type MorphMode } from '../lib/morphSettings'
@@ -7,7 +17,7 @@ import '../mo.css'
 const PANEL_W = 300 // px
 const GAP = 10 // px between the row (or the list) and the panel
 const EDGE = 12 // px kept free between the panel and the screen edge
-const PANEL_FULL_H = 360 // px, about how tall the panel is
+const PANEL_FULL_H = 300 // px, about how tall the panel is
 const PHONE_MAX = 767 // px, same breakpoint as the rest of the site
 const CLOSE_MS = 220 // matches the closing transition in mo.css
 
@@ -44,8 +54,8 @@ function Icon({ mode }: { mode: MorphMode }) {
 }
 
 /**
- * The Morph row of the Options list (just under Cursor, after Animations and Tint). It opens a panel with three options: Off, Same section (default)
- * and All sections. The panel is drawn into <body> like the Cursor and Tint panels, so nothing can clip it.
+ * The Morph row of the Options list (just under Cursor, after Animations and Tint). It opens a panel with ONE horizontal three-point switch
+ * (Off, Same section = default, All sections): drag the knob or tap a point, and the description follows. The panel is drawn into <body> like the Cursor and Tint panels, so nothing can clip it.
  */
 export default function MorphToggle({ className = '' }: { className?: string }) {
   const mode = useMorphMode()
@@ -132,7 +142,7 @@ export default function MorphToggle({ className = '' }: { className?: string }) 
 
   // Keyboard users land on the chosen option
   useEffect(() => {
-    if (shown) panelRef.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus({ preventScroll: true })
+    if (shown) panelRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus({ preventScroll: true })
   }, [shown])
 
   // Close on: a click outside, Escape, scrolling away, resizing, or the page gliding to another section
@@ -167,19 +177,44 @@ export default function MorphToggle({ className = '' }: { className?: string }) 
     }
   }, [open, close])
 
-  // Radio group keys: arrows move and choose, Home / End jump
-  const onGroupKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const i = MORPH_MODES.indexOf(mode)
+  // The three-point switch: drag the knob (or press / tap a stop); it snaps to Off, Same section or All sections
+  const trackRef = useRef<HTMLDivElement>(null)
+  const [dragFrac, setDragFrac] = useState<number | null>(null) // 0..1 while the knob is being dragged
+  const idx = MORPH_MODES.indexOf(mode)
+  const last = MORPH_MODES.length - 1
+
+  const fracAt = (clientX: number) => {
+    const r = trackRef.current?.getBoundingClientRect()
+    if (!r || r.width <= 0) return idx / last
+    return Math.min(1, Math.max(0, (clientX - r.left) / r.width))
+  }
+  const choose = (f: number) => setMorphMode(MORPH_MODES[Math.round(f * last)])
+  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const f = fracAt(e.clientX)
+    setDragFrac(f)
+    choose(f)
+  }
+  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragFrac === null) return
+    const f = fracAt(e.clientX)
+    setDragFrac(f)
+    choose(f)
+  }
+  const onUp = () => setDragFrac(null)
+  const onSliderKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     let next = -1
-    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = (i + 1) % MORPH_MODES.length
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = (i - 1 + MORPH_MODES.length) % MORPH_MODES.length
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = Math.min(last, idx + 1)
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = Math.max(0, idx - 1)
     else if (e.key === 'Home') next = 0
-    else if (e.key === 'End') next = MORPH_MODES.length - 1
+    else if (e.key === 'End') next = last
     if (next < 0) return
     e.preventDefault()
     setMorphMode(MORPH_MODES[next])
-    requestAnimationFrame(() => panelRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus({ preventScroll: true }))
   }
+  const knobFrac = dragFrac ?? idx / last
+  const swVars = { '--mo-f': knobFrac, '--mo-i': idx } as CSSProperties
 
   return (
     <>
@@ -238,31 +273,53 @@ export default function MorphToggle({ className = '' }: { className?: string }) 
             </div>
             <p className="mo-hint">When cards and headings morph into each other as you use the section buttons.</p>
 
-            <div className="mo-group" role="radiogroup" aria-labelledby={titleId} onKeyDown={onGroupKeyDown}>
-              {MORPH_MODES.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === m}
-                  tabIndex={mode === m ? 0 : -1}
+            <div
+              className="mo-sw"
+              data-drag={dragFrac !== null}
+              style={swVars}
+              onPointerDown={onDown}
+              onPointerMove={onMove}
+              onPointerUp={onUp}
+              onPointerCancel={onUp}
+            >
+              <div className="mo-track" ref={trackRef}>
+                <span className="mo-fill" aria-hidden="true" />
+                {MORPH_MODES.map((m, i) => (
+                  <span key={m} className="mo-stop" data-on={i <= idx} style={{ left: `${(i / last) * 100}%` }} aria-hidden="true" />
+                ))}
+                <div
+                  className="mo-knob2"
+                  role="slider"
+                  tabIndex={0}
                   data-cursor-hide
-                  className="mo-opt"
-                  onClick={() => setMorphMode(m)}
-                >
-                  <span className="mo-ico" aria-hidden="true">
-                    <Icon mode={m} />
+                  aria-labelledby={titleId}
+                  aria-valuemin={0}
+                  aria-valuemax={last}
+                  aria-valuenow={idx}
+                  aria-valuetext={COPY[mode].name}
+                  onKeyDown={onSliderKeyDown}
+                />
+              </div>
+              <div className="mo-labels" aria-hidden="true">
+                {MORPH_MODES.map((m, i) => (
+                  <span key={m} className="mo-lab" data-on={i === idx} data-pos={i === 0 ? 'start' : i === last ? 'end' : 'mid'}>
+                    {COPY[m].row}
                   </span>
-                  <span>
-                    <span className="mo-name">
-                      {COPY[m].name}
-                      {m === MORPH_DEFAULT && <span className="mo-def">Default</span>}
-                    </span>
-                    <span className="mo-desc">{COPY[m].desc}</span>
-                  </span>
-                  <span className="mo-radio" aria-hidden="true" />
-                </button>
-              ))}
+                ))}
+              </div>
+            </div>
+
+            <div className="mo-card" key={mode} aria-live="polite">
+              <span className="mo-ico" aria-hidden="true">
+                <Icon mode={mode} />
+              </span>
+              <span>
+                <span className="mo-name">
+                  {COPY[mode].name}
+                  {mode === MORPH_DEFAULT && <span className="mo-def">Default</span>}
+                </span>
+                <span className="mo-desc">{COPY[mode].desc}</span>
+              </span>
             </div>
           </div>,
           document.body,
