@@ -71,6 +71,7 @@ const BODY_STEPS = IS_LITE ? 6 : 10  // points along the rounded body
 const DOTS = [{}, {}, {}, {}] // one per blob; colours live in GRADS
 const GRAD_STOPS = 11    // colour stops per ball; more = a smoother, more even colour change from front to tail tip
 const FADE_FROM = 0.04   // where along the ball (0 = front, 1 = tail tip) the tail starts to fade out
+const MIN_VIS = 0.15     // how visible the circles are at 0% loaded (0 = invisible, 1 = solid); they solidify to 1 as the percentage climbs
 
 /* progress + status text */
 const MSG_MS = 800                 // how long each status word stays before the next one fades in
@@ -259,6 +260,7 @@ export default function Loader({ onReady, onExited }: Props) {
       const progressMix = 0.5 * smooth(clamp01((shown - 0.9) / 0.1))
       const exitMix = 0.5 * smooth(clamp01(S.exit / FALL_TOTAL))
       paintBlobColors(shown >= 0.9 ? progressMix + exitMix : 0)
+      const vis = reduced ? 1 : lerp(MIN_VIS, 1, clamp01(shown)) // faint at 0%, solid at 100%
 
       for (let i = 0; i < state.length; i++) {
         const o = state[i]
@@ -366,7 +368,7 @@ export default function Loader({ onReady, onExited }: Props) {
         const by = CX - rho * Math.cos(o.th)
         el.setAttribute('d', d)
         el.setAttribute('transform', `rotate(${o.tilt.toFixed(2)} ${bx.toFixed(2)} ${by.toFixed(2)})`)
-        el.setAttribute('opacity', o.alpha.toFixed(3))
+        el.setAttribute('opacity', (o.alpha * vis).toFixed(3))
         lit[i] = true
 
         /* one gradient, running from the very front of the ball to the tip of its tail.
