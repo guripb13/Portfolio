@@ -1,3 +1,11 @@
+/* ───────── Glare direction ─────────
+   The light sweep that crosses a glass surface on hover is driven by ONE number, --sw-p (0 = parked off the surface,
+   1 = swept across). lib/glassGlare.ts sets, when the pointer ENTERS a surface, the angle (--sw-a) and the start / end
+   of the travel (--sx0 --sx1 --sy0 --sy1, in %), so the glare starts at the edge the cursor came in from and runs
+   to the opposite side. Without that script the defaults below give the old left-to-right sweep. */
+@property --sw-p { syntax: '<number>'; inherits: true; initial-value: 0; }
+@layer base { * { --sw-p: 0; } }
+
 /* ==========================================================================
    LIQUID GLASS  ·  navigation bar + buttons (+ the project viewer's controls)
    --------------------------------------------------------------------------
@@ -225,7 +233,7 @@ button.cert-arrow::after {
   border-radius: inherit;
   pointer-events: none;
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .4) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .4) 50%, rgb(255 255 255 / 0) 60%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .08), rgb(255 255 255 / .01)) 0 0 / 100% 100% no-repeat;
   opacity: 0;
   transition: opacity var(--lg-base) var(--lg-ease);
@@ -240,8 +248,8 @@ button.cert-arrow::after {
   button[aria-label="Back to top"]:not(.top-btn):hover::after,
   button.cert-arrow:hover::after {
     opacity: 1;
-    background-position: 0% 0, 0 0;
-    transition: opacity var(--lg-base) var(--lg-ease), background-position var(--lg-sweep) var(--lg-ease);
+    --sw-p: 1;
+    transition: opacity var(--lg-base) var(--lg-ease), --sw-p var(--lg-sweep) var(--lg-ease);
   }
 }
 
@@ -496,7 +504,7 @@ button.cert-arrow:focus-visible { box-shadow: 0 10px 26px -8px rgb(0 0 0 / .6), 
 #project-viewer-modal .pv-cred a.glass-pill,
 #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .3) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .3) 50%, rgb(255 255 255 / 0) 60%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .2) 0%, rgb(255 255 255 / .05) 42%, rgb(255 255 255 / 0) 52%),
     radial-gradient(130% 230% at 0% 0%, rgb(150 190 255 / .2) 0%, transparent 60%),
     var(--lg-nav-tint);
@@ -514,7 +522,7 @@ html[data-theme="light"] #project-viewer-modal .pv-header > span.glass-pill,
 html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill,
 html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .9) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .9) 50%, rgb(255 255 255 / 0) 60%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .85) 0%, rgb(255 255 255 / .3) 46%, rgb(255 255 255 / 0) 54%),
     radial-gradient(130% 230% at 0% 0%, rgb(120 170 255 / .2) 0%, transparent 60%),
     var(--lg-nav-tint);
@@ -550,7 +558,7 @@ html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel n
 @media (hover: hover) {
   #project-viewer-modal .pv-header button.glass-pill:hover,
   #project-viewer-modal .pv-cred a.glass-pill:hover {
-    background-position: 0% 0, 0 0, 0 0, 0 0;
+    --sw-p: 1;
     border-color: rgb(255 255 255 / .42);
     box-shadow:
       0 14px 30px -10px rgb(0 0 0 / .65),
@@ -561,7 +569,7 @@ html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel n
   }
   html[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill:hover,
   html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:hover {
-    background-position: 0% 0, 0 0, 0 0, 0 0;
+    --sw-p: 1;
     border-color: rgb(37 99 235 / .36);
     box-shadow:
       0 12px 26px -8px rgb(20 45 95 / .3),
@@ -672,11 +680,11 @@ html.lite-mode #project-viewer-modal nav[aria-label="Viewer carousel navigation"
 }
 html.lite-mode .btn::after,
 html.lite-mode button[aria-label="Back to top"]:not(.top-btn)::after,
-html.lite-mode button.cert-arrow::after { background-position: 0% 0, 0 0; }
+html.lite-mode button.cert-arrow::after { --sw-p: 1; }
 html.lite-mode #project-viewer-modal .pv-header button.glass-pill:hover,
 html.lite-mode #project-viewer-modal .pv-cred a.glass-pill:hover,
 html.lite-mode[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill:hover,
-html.lite-mode[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:hover { background-position: 100% 0, 0 0, 0 0, 0 0; }
+html.lite-mode[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:hover { --sw-p: 0; }
 
 /* Reduced motion: keep the look, drop the movement */
 @media (prefers-reduced-motion: reduce) {
@@ -694,12 +702,12 @@ html.lite-mode[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:h
   }
   .btn:hover::after,
   button[aria-label="Back to top"]:not(.top-btn):hover::after,
-  button.cert-arrow:hover::after { background-position: 100% 0, 0 0; }
+  button.cert-arrow:hover::after { --sw-p: 0; }
   /* viewer pills: the sweep stays parked (no movement), the hover look is still the brighter edge and shadow */
   html #project-viewer-modal .pv-header button.glass-pill:hover,
   html #project-viewer-modal .pv-cred a.glass-pill:hover,
   html[data-theme="light"] #project-viewer-modal .pv-header button.glass-pill:hover,
-  html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:hover { background-position: 100% 0, 0 0, 0 0, 0 0; }
+  html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:hover { --sw-p: 0; }
   .btn:active,
   .btn:not([data-magnetic]):active { transform: none; }
 }
@@ -731,7 +739,7 @@ html.lite-mode[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:h
    viewer controls are excluded because they have their own treatment above. */
 .glass:not(.glass-pill):not(nav) {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .09) 50%, rgb(255 255 255 / 0) 58%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .09) 50%, rgb(255 255 255 / 0) 58%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .12) 0%, rgb(255 255 255 / .03) 14%, rgb(255 255 255 / 0) 34%),
     rgb(20 28 52 / .26);
   border-color: rgb(255 255 255 / .18);
@@ -740,11 +748,11 @@ html.lite-mode[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill:h
     inset 0 1px 0 rgb(255 255 255 / .38),
     inset 0 -1px 0 rgb(255 255 255 / .06),
     inset 0 0 28px rgb(255 255 255 / .03);
-  transition: box-shadow .5s var(--ease-out-expo), background-position 1.3s var(--lg-ease);
+  transition: box-shadow .5s var(--ease-out-expo), --sw-p 1.3s var(--lg-ease);
 }
 html[data-theme="light"] .glass:not(.glass-pill):not(nav) {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .7) 50%, rgb(255 255 255 / 0) 58%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .7) 50%, rgb(255 255 255 / 0) 58%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .7) 0%, rgb(255 255 255 / .2) 14%, rgb(255 255 255 / 0) 34%),
     linear-gradient(140deg, rgb(252 253 255 / .9) 0%, rgb(228 237 253 / .82) 100%);
   border-color: rgb(37 99 235 / .18);
@@ -774,7 +782,7 @@ html[data-theme="light"] .glass:not(.glass-pill):not(nav) {
 
 @media (hover: hover) {
   .glass:not(.glass-pill):not(nav):hover {
-    background-position: 0% 0, 0 0, 0 0;
+    --sw-p: 1;
     border-color: rgb(255 255 255 / .3);
     box-shadow:
       0 18px 46px -12px rgb(0 0 0 / .6),
@@ -783,7 +791,7 @@ html[data-theme="light"] .glass:not(.glass-pill):not(nav) {
       inset 0 0 32px rgb(255 255 255 / .05);
   }
   html[data-theme="light"] .glass:not(.glass-pill):not(nav):hover {
-    background-position: 0% 0, 0 0, 0 0;
+    --sw-p: 1;
     border-color: rgb(37 99 235 / .3);
     box-shadow:
       0 18px 46px -12px rgb(20 45 95 / .26),
@@ -823,12 +831,14 @@ html[data-theme="light"] #work [data-card]::before {
 @media (prefers-reduced-motion: reduce) {
   .glass:not(.glass-pill):not(nav) { transition-duration: 0s !important; }
   html .glass:not(.glass-pill):not(nav):hover,
-  html[data-theme="light"] .glass:not(.glass-pill):not(nav):hover { background-position: 100% 0, 0 0, 0 0; }
+  html[data-theme="light"] .glass:not(.glass-pill):not(nav):hover { --sw-p: 0; }
 }
 html.lite-mode .glass:not(.glass-pill):not(nav) { transition-duration: 0s !important; }
-html.lite-mode .glass:not(.glass-pill):not(nav):hover { background-position: 100% 0, 0 0, 0 0; }
+html.lite-mode .glass:not(.glass-pill):not(nav):hover { --sw-p: 0; }
 @media (forced-colors: active) {
   .glass:not(.glass-pill):not(nav)::after,
   #work [data-card]::before,
   #work [data-card]::after { display: none; }
 }
+
+successfully downloaded text file (SHA: 33f5f2971ee16d58db50903ba766e2562a9c6fe7)
