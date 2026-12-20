@@ -252,7 +252,7 @@ html[data-theme="light"] button.cert-arrow {
 #project-viewer-modal .pv-cred a.glass-pill,
 #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .22) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .22) 50%, rgb(255 255 255 / 0) 60%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .1) 0%, rgb(255 255 255 / .02) 42%, rgb(255 255 255 / 0) 52%),
     radial-gradient(130% 230% at 0% 0%, rgb(150 190 255 / .06) 0%, transparent 60%),
     var(--lg-nav-tint);
@@ -262,7 +262,7 @@ html[data-theme="light"] #project-viewer-modal .pv-header > span.glass-pill,
 html[data-theme="light"] #project-viewer-modal .pv-cred a.glass-pill,
 html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel navigation"] {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .7) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .7) 50%, rgb(255 255 255 / 0) 60%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .5) 0%, rgb(255 255 255 / .14) 46%, rgb(255 255 255 / 0) 54%),
     radial-gradient(130% 230% at 0% 0%, rgb(120 170 255 / .08) 0%, transparent 60%),
     var(--lg-nav-tint);
@@ -274,7 +274,7 @@ html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel n
    is wider with a natural saturation, so text on a box reads against softened colour, not a painted tint. */
 .glass:not(.glass-pill):not(nav) {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .07) 50%, rgb(255 255 255 / 0) 58%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .07) 50%, rgb(255 255 255 / 0) 58%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .08) 0%, rgb(255 255 255 / .02) 14%, rgb(255 255 255 / 0) 34%),
     var(--tg-box-fill);
   -webkit-backdrop-filter: blur(var(--tg-box-blur)) saturate(var(--tg-box-sat));
@@ -282,7 +282,7 @@ html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel n
 }
 html[data-theme="light"] .glass:not(.glass-pill):not(nav) {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .5) 50%, rgb(255 255 255 / 0) 58%) 100% 0 / 300% 100% no-repeat,
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 42%, rgb(255 255 255 / .5) 50%, rgb(255 255 255 / 0) 58%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat,
     linear-gradient(180deg, rgb(255 255 255 / .45) 0%, rgb(255 255 255 / .12) 14%, rgb(255 255 255 / 0) 34%),
     var(--tg-box-fill);
 }
@@ -429,7 +429,7 @@ html[data-theme="light"] .glass.glass-pill {
 button[aria-label="Back to top"]:not(.top-btn)::after,
 button.cert-arrow::after {
   background:
-    linear-gradient(105deg, rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .22) 50%, rgb(255 255 255 / 0) 60%) 100% 0 / 300% 100% no-repeat;
+    linear-gradient(calc(var(--sw-a, 90deg) + 15deg), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / .22) 50%, rgb(255 255 255 / 0) 60%) calc((var(--sx0, 100) + (var(--sx1, 0) - var(--sx0, 100)) * var(--sw-p, 0)) * 1%) calc((var(--sy0, 50) + (var(--sy1, 50) - var(--sy0, 50)) * var(--sw-p, 0)) * 1%) / 300% 300% no-repeat;
 }
 
 
@@ -498,3 +498,5 @@ button.cert-arrow::after {
     backdrop-filter: none !important;
   }
 }
+
+successfully downloaded text file (SHA: a8bf55ba1e6caff91ab2ea5becc907e50c69ca5e)
