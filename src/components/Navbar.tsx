@@ -155,12 +155,18 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
   const mobileRipple = useRef<HTMLSpanElement>(null)
   const mobileTl = useRef<gsap.core.Timeline | null>(null)
 
-  // BACK-TO-TOP visibility (desktop AND mobile use this one value).
-  // It appears once the page has been scrolled past the middle of the About section and goes away again when you come back above it.
-  // It depends only on the scroll position (never on which nav item is highlighted), and has a dead-band so it can never flap
-  // on and off, or restart its animation, while you scroll through the next sections.
-  const ABOUT_TRIGGER = 0.5   // 0.5 = half of the About section. Change to 0.3, 0.7, etc. to tune.
-  const HIDE_BAND = 80        // px of scrolling back up before the button hides again
+  // BACK-TO-TOP visibility (desktop AND mobile use this one value). It depends only on the scroll position, never on
+  // which nav item is highlighted, and has a dead-band so it can never flap on and off while you scroll.
+  //
+  //   First time after a page load: it appears once the page has been scrolled past the middle of the About section.
+  //   From then on (until the next refresh): it stays up everywhere below Home and goes away only when you are back on
+  //   Home. It returns as soon as you leave Home for About, no matter how little of About you have scrolled.
+  //
+  // Nothing is stored anywhere (no localStorage, no sessionStorage): the "has it appeared yet?" flag lives only inside
+  // this effect, so every refresh starts the rules again from the first one.
+  const ABOUT_TRIGGER = 0.5   // first appearance: 0.5 = half of the About section. Change to 0.3, 0.7, etc. to tune.
+  const HOME_LEAVE = 0.5      // after that: it returns once Home covers less than this share of the screen
+  const HIDE_BAND = 80        // px of scrolling back up before the button hides again (never more than half the trigger)
   const [pastAbout, setPastAbout] = useState(false)
   const showTop = pastAbout
   const mobileShowTop = pastAbout
@@ -168,15 +174,21 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
   useEffect(() => {
     let frame = 0
     let shown = false
+    let hasAppeared = false // true once the button has appeared in this page load
     const update = () => {
       frame = 0
       const about = document.getElementById('about')
       if (!about) return
       const rect = about.getBoundingClientRect()
-      const triggerY = rect.top + window.scrollY + rect.height * ABOUT_TRIGGER
-      const next = shown ? window.scrollY >= triggerY - HIDE_BAND : window.scrollY >= triggerY
+      const aboutTop = rect.top + window.scrollY
+      const trigger = hasAppeared
+        ? Math.max(aboutTop - window.innerHeight * HOME_LEAVE, 8)
+        : aboutTop + rect.height * ABOUT_TRIGGER
+      const band = Math.min(HIDE_BAND, trigger / 2)
+      const next = shown ? window.scrollY >= trigger - band : window.scrollY >= trigger
       if (next !== shown) {
         shown = next
+        if (next) hasAppeared = true
         setPastAbout(next)
       }
     }
@@ -1371,8 +1383,6 @@ export default function Navbar({ isHidden = false, customCursorEnabled = true, o
                     onClick={handleBackToTop}
                     className="group/top-btn top-btn pointer-events-auto relative flex items-center justify-center rounded-full bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 w-[36px] h-[36px] sm:w-[44px] sm:h-[44px]"
                   >
-                    <span aria-hidden="true" className="top-btn-ring" />
-                    <span aria-hidden="true" className="top-btn-halo" />
                     <svg
                       ref={arrowIconRef}
                       className="w-[18px] h-[18px] text-white"
