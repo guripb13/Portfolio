@@ -202,6 +202,42 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
 
   useEffect(() => () => stop(), []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* ── Mouse wheel / trackpad over the carousel: one scroll "click" moves exactly one certificate ──
+   * Scroll down / right = next, up / left = previous. A burst of wheel events (a trackpad flick, a fast wheel) is
+   * counted as ONE step, then the carousel waits a moment, so it never races through the whole row. At the first / last
+   * certificate there is nothing further to scroll to, so the wheel is left alone and the page scrolls on as usual. */
+  const stepRef = useRef(step)
+  stepRef.current = step
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const w = { acc: 0, last: 0, until: 0 }
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.defaultPrevented) return // pinch-zoom / already handled
+      if (drag.current.moved || rail.current.down) return // a drag is in progress
+      let d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
+      if (!d) return
+      if (e.deltaMode === 1) d *= 16
+      else if (e.deltaMode === 2) d *= 400
+      const dir = d > 0 ? 1 : -1
+      const next = Math.round(m.current.target) + dir
+      if (next < 0 || next > MAX) return // end of the row: the page scrolls
+      e.preventDefault()
+      e.stopPropagation() // the smooth-scroll library listens on the window: it must not also move the page
+      const now = performance.now()
+      if (now < w.until) return
+      if (now - w.last > 160) w.acc = 0
+      w.last = now
+      w.acc += d
+      if (Math.abs(w.acc) < 40) return
+      w.acc = 0
+      w.until = now + 420
+      stepRef.current(dir)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [MAX])
+
   // Pick the scrubber geometry: roomy on touch / narrow screens, compact with a mouse. Shrinks only if the dots would not fit the width.
   useLayoutEffect(() => {
     const el = hintRef.current
@@ -515,7 +551,8 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
                     <div className="flex items-center justify-between gap-3">
                       <h3 className="line-clamp-2 font-display text-[1.0625rem] font-semibold leading-snug text-frost">{p!.title}</h3>
                       <span aria-hidden="true" className="cert-open">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
+                        <svg className="cert-open-a" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
+                        <svg className="cert-open-b" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M8 7h9v9" /></svg>
                       </span>
                     </div>
                   </div>
@@ -728,9 +765,14 @@ html[data-theme="light"] .cert-bubble{background:rgb(255 255 255/.97);color:#0e1
 .cert-issuer{color:var(--color-neon-soft)}
 .cert-sep{width:3px;height:3px;flex-shrink:0;border-radius:999px;background:rgb(255 255 255/.35)}
 .cert-date{color:rgb(255 255 255/.6)}
-.cert-open{display:grid;place-items:center;flex-shrink:0;width:2rem;height:2rem;border-radius:999px;color:rgb(255 255 255/.6);border:1px solid rgb(255 255 255/.18);transition:background-color 350ms ease,color 350ms ease,border-color 350ms ease,transform 350ms cubic-bezier(.22,.8,.2,1)}
+.cert-open{position:relative;overflow:hidden;display:grid;place-items:center;flex-shrink:0;width:2rem;height:2rem;border-radius:999px;color:rgb(255 255 255/.6);border:1px solid rgb(255 255 255/.18);transition:background-color 350ms ease,color 350ms ease,border-color 350ms ease,transform 520ms cubic-bezier(.34,1.56,.64,1),box-shadow 450ms ease}
+/* the arrow flies out to the top right while a second one flies in from the bottom left */
+.cert-open svg{grid-area:1/1;transition:transform 480ms cubic-bezier(.22,1,.36,1),opacity 280ms ease}
+.cert-open-b{transform:translate(-170%,170%);opacity:0}
 .cert-card[data-center="true"] .cert-open{color:#fff;background:rgb(var(--accent));border-color:rgb(var(--accent))}
-.cert-card[data-center="true"]:hover .cert-open{transform:translate(2px,-2px)}
+.cert-card[data-center="true"]:hover .cert-open{transform:scale(1.12);box-shadow:0 0 0 4px rgb(var(--accent)/.2),0 10px 22px -8px rgb(var(--accent)/.85)}
+.cert-card[data-center="true"]:hover .cert-open-a{transform:translate(170%,-170%);opacity:0}
+.cert-card[data-center="true"]:hover .cert-open-b{transform:none;opacity:1}
 
 html[data-theme="light"] .cert-mat{background:radial-gradient(120% 90% at 50% 0%,rgb(var(--accent)/.16),transparent 62%),rgb(255 255 255/.72);box-shadow:inset 0 0 0 1px rgb(37 99 235/.14),inset 0 -24px 40px -30px rgb(37 99 235/.25)}
 html[data-theme="light"] .cert-ambient{opacity:.22}
@@ -742,7 +784,7 @@ html[data-theme="light"] .cert-sep{background:rgb(14 19 38/.3)}
 html[data-theme="light"] .cert-date{color:rgb(14 19 38/.6)}
 html[data-theme="light"] .cert-open{color:rgb(14 19 38/.6);border-color:rgb(37 99 235/.25)}
 html[data-theme="light"] .cert-card[data-center="true"] .cert-open{color:#fff;border-color:rgb(var(--accent))}
-@media (prefers-reduced-motion:reduce){.cert-sheen{display:none}.cert-mark,.cert-open,.cert-paper{transition:none}}
+@media (prefers-reduced-motion:reduce){.cert-sheen{display:none}.cert-mark,.cert-open,.cert-open svg,.cert-paper{transition:none}}
 
 .cert-track{-webkit-mask-image:${TRACK_MASK};mask-image:${TRACK_MASK}}
 .cert-blur{position:absolute;top:0;bottom:0;width:9%;z-index:55;pointer-events:none}
@@ -805,3 +847,5 @@ export default function Projects({ onOpenProject, syncActiveIndex }: ProjectsPro
     </section>
   )
 }
+
+successfully downloaded text file (SHA: 57d3a0260fbb8e9e80698eb145046bda69bb1de6)
