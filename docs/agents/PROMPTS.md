@@ -13,7 +13,7 @@ Rules: the project instructions (copy: docs/agents/INSTRUCTIONS.md).
 4. Build the smallest correct change. Test it (PLAYBOOK 3). Review your own diff; get an independent review only if PLAYBOOK 4 requires one.
 5. Publish to main without force (PLAYBOOK 6). Check the diffstat and the remote SHA.
 6. Hand off (PLAYBOOK 7): handsoff.md, TASKS.md, affected analysis docs, NEXT_TASK.md, with the commit SHA and the test evidence.
-Report: files changed, what and why, tests run and results, commit SHA, next step.
+Report: files changed, what and why, tests run and results, commit SHA, follow-ups (env vars, installs), next step.
 ```
 
 ## Continuation prompt (interrupted Cloud or AntiGravity session)

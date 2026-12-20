@@ -17,6 +17,7 @@ Authority order: the user's current request > these rules > skill text. Procedur
 - Improve autonomously: fix defects you find in the code you touch. Log anything else in `docs/agents/TASKS.md`; do not widen the task.
 
 ## Quality
+- Production-grade code only: complete and runnable (no TODO stubs or partial functions), errors and edge cases handled, comments only where the logic is not obvious.
 - Test what you changed before publishing: `npx tsc --noEmit` and `npx vite build --outDir /tmp/dist-test`; for UI also check it in a real browser at phone and desktop widths, in both themes. No shell? Say so and verify through the Actions run after publishing. Report evidence, never assumptions.
 - Independent review (a second agent, or a fresh-eyes pass over the diff) for security, data, CI/CD or large changes. After every publish, check that the commit diffstat matches the intent.
 - Security: no secrets in code, logs or docs; validate external input; add a dependency only with a one-line reason. Performance: no avoidable re-renders, layout thrash or heavy assets; check the bundle impact of anything new.
