@@ -19,7 +19,7 @@
  * Phones: the section title in the top bar ("Portfolio", "About", ...) sits in the exact centre of the SCREEN.
  * In the bar's grid it was only centred in the space left between the Theme | Options box (which is reserved wider than the
  * two round buttons it shows) and the Share button, so it leaned to the right. It is now taken out of the grid flow and
- * centred on the bar itself. The room it may use is the same on both sides (the width of the left group), so a long title
+ * centred on the bar itself. The room it may use is the same on both sides (the width of a 6.18rem end group plus a little air), so a long title
  * is cut with an ellipsis before it can touch either side.
  * While the Options list is open the left button widens under the title, so the title fades out until the list closes.
  */
@@ -34,7 +34,7 @@
     right: 0;
     margin-inline: auto;
     width: max-content;
-    max-width: calc(100% - 14rem);
+    max-width: calc(100% - 13.4rem);
     translate: 0 -50%;
     pointer-events: none;
     transition: opacity .25s ease;
@@ -50,16 +50,40 @@
 }
 
 /*
- * Phones: the Share button is as wide as the closed Theme | Options pair on the other side (3rem + 3rem + the .18rem gap
- * between them), so the two ends of the top bar carry the same weight around the centred title. A full pill, icon in the
- * middle. !important because index.css sizes every .hdr-btn as a round 2.75rem button.
+ * Phones: the two ends of the top bar carry the same weight around the centred title.
+ *  - Share sits in the bar's 3rd grid column. The title above is taken out of the grid flow, and without this Share fell into
+ *    the middle column and stopped 8px short of the right edge (left margin 16px, right margin 24px).
+ *  - It is as wide as the closed Theme | Options pair on the other side (3rem + 3rem + the .18rem gap between them): a full pill.
+ *  - An empty pill with one small icon reads WIDER than two filled buttons of the same width, so the label comes back next to
+ *    the icon. The content then spans about the same share of its pill as the two icons do in theirs (measured: 61% against 67%).
+ *  - The words after a tap ("Link copied", "Couldn't copy") are swapped for "Copied" / "Failed" so they still fit inside the pill.
+ * !important because index.css sizes every .hdr-btn as a round 2.75rem button and hides its label.
  */
 @media (max-width: 767px) {
+  [data-vt="bar"] > div > .justify-self-end {
+    grid-column: 3;
+  }
   html [data-vt="bar"] button.hdr-btn[aria-label="Share this portfolio"] {
     width: 6.18rem !important;
     min-width: 6.18rem !important;
-    padding-inline: 0 !important;
+    padding-inline: .4rem !important;
+    gap: .45rem;
     justify-content: center;
     border-radius: 1.5rem !important;
+  }
+  html [data-vt="bar"] button.hdr-btn[aria-label="Share this portfolio"] > span.font-medium {
+    display: inline;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: .8125rem;
+  }
+  /* the long words after a tap are swapped for short ones (data-short, set in ShareButton.tsx) so they fit the pill */
+  html [data-vt="bar"] button.hdr-btn[aria-label="Share this portfolio"] > span.font-medium[data-short] {
+    font-size: 0;
+  }
+  html [data-vt="bar"] button.hdr-btn[aria-label="Share this portfolio"] > span.font-medium[data-short]::after {
+    content: attr(data-short);
+    font-size: .8125rem;
   }
 }

@@ -92,7 +92,7 @@ export default function ShareButton({ className = '' }: { className?: string }) 
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 12.5l4.5 4.5L19 7.5" />
           </svg>
-          <span className="font-medium tracking-wide">Link copied</span>
+          <span className="font-medium tracking-wide" data-short="Copied">Link copied</span>
         </>
       )}
       {status === 'failed' && (
@@ -100,7 +100,7 @@ export default function ShareButton({ className = '' }: { className?: string }) 
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 6v8M12 18h.01" />
           </svg>
-          <span className="font-medium tracking-wide">Couldn&rsquo;t copy</span>
+          <span className="font-medium tracking-wide" data-short="Failed">Couldn&rsquo;t copy</span>
         </>
       )}
       <span className="sr-only" role="status" aria-live="polite">
