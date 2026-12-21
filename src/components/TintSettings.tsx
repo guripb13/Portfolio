@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { OptionsOpenContext } from './HeaderControls'
-import { TINT_MAX, TINT_MIN, getTintDefault, resetTint, setTint, useTint } from '../lib/tintSettings'
+import { TINT_MAX, TINT_MIN, commitTintPreview, getTintDefault, previewTint, useTint } from '../lib/tintSettings'
 import '../tint-drag.css'
 
 interface TintSettingsProps {
@@ -36,8 +36,12 @@ type Place = 'side' | 'below'
 /**
  * The Tint row of the Options list (top left), just before Morph. It opens a small panel with ONE control: a themed slider
  * from 0 (fully clear glass) to 100 (fully solid). The default is 80 on desktop and tablet and 90 on phones. Every glass
- * surface of the site follows it live, in both the light and the dark theme, and the choice is remembered (see
+ * surface of the site follows it, in both the light and the dark theme, and the choice is remembered (see
  * lib/tintSettings.ts for the value, tint.css for the look).
+ *
+ * Preview first, whole site on close: while the panel is open the slider only tints the Theme | Options button, the list and
+ * the settings panels (a few elements, so dragging stays smooth). When the panel closes, for any reason, the value is saved
+ * and the whole website takes it.
  *
  * Like the Cursor panel, it is drawn into <body> so no parent with overflow, filter or transform can clip or blur it.
  *  - Desktop and tablet: the panel opens beside the row, to its right, so it never covers the list.
@@ -113,6 +117,12 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
     scrollAt.current = window.scrollY
     setOpen(true)
   }
+
+  // The panel closed (click outside, Escape, scrolling away, the list folding, unmount): the whole site takes the tint now
+  useEffect(() => {
+    if (!open) return
+    return () => commitTintPreview()
+  }, [open])
 
   // Mount first, then flip to the open look one frame later so the entrance can animate. Closing does the reverse.
   useEffect(() => {
@@ -194,10 +204,11 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
   const [dragFrac, setDragFrac] = useState<number | null>(null) // 0..1 while the knob is held
   const [waiting, setWaiting] = useState(false) // dragging too fast: the site waits for the knob to settle
 
+  // Moves the preview (Theme | Options area only). The whole site is only touched when the panel closes.
   const commit = useCallback((f: number) => {
     window.clearTimeout(motion.current.timer)
     setWaiting(false)
-    setTint(Math.round(f * TINT_MAX))
+    previewTint(Math.round(f * TINT_MAX))
   }, [])
   useEffect(() => () => window.clearTimeout(motion.current.timer), [])
 
@@ -253,7 +264,7 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
     else if (e.key === 'End') next = TINT_MAX
     else return
     e.preventDefault()
-    setTint(next)
+    previewTint(next)
   }
 
   const sliderVars = {
@@ -329,7 +340,8 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
               </span>
             </div>
             <p className="tn-hint" id={hintId}>
-              How much colour sits behind the glass buttons and boxes. 0 is fully clear, 100 is fully solid.
+              How much colour sits behind the glass buttons and boxes. 0 is fully clear, 100 is fully solid. The whole site
+              takes it when you close this panel.
             </p>
 
             <div
@@ -373,7 +385,7 @@ export default function TintSettings({ className = '' }: TintSettingsProps) {
 
             <div className="tn-foot">
               <span className="tn-note">Default is {tintDefault}</span>
-              <button type="button" className="tn-reset" disabled={tint === tintDefault} onClick={resetTint}>
+              <button type="button" className="tn-reset" disabled={tint === tintDefault} onClick={() => previewTint(tintDefault, true)}>
                 Reset
               </button>
             </div>
