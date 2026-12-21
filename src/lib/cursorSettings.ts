@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
  *  optimized   the default. The circle melts into the dot over busy surfaces (cards, nav, ...) and uses the full liquid physics.
  *  max         the circle is never hidden. It stays on every section, with no exceptions.
  *  efficiency  the same hiding as optimized, but without the liquid physics: the ring just follows the pointer.
- *  dot         only the centre dot. The outer circle (and the soft tint that follows it over text) is removed completely.
+ *  dot         only the centre dot. The outer circle is removed completely.
  */
 export type CursorMode = 'optimized' | 'max' | 'efficiency' | 'dot'
 
@@ -31,7 +31,7 @@ const load = (): CursorMode => {
 let mode: CursorMode = typeof window === 'undefined' ? DEFAULT_CURSOR_MODE : load()
 const listeners = new Set<() => void>()
 
-/* The mode is written on <html> so the stylesheet can react to it. "dot" hides the outer circle and its text tint, in CSS,
+/* The mode is written on <html> so the stylesheet can react to it. "dot" hides the outer circle, in CSS,
    so the cursor engine needs no change: the dot (a separate element) is untouched and keeps following the pointer. */
 const apply = () => {
   if (typeof document === 'undefined') return
@@ -39,7 +39,7 @@ const apply = () => {
   if (!document.getElementById('cursor-mode-style')) {
     const style = document.createElement('style')
     style.id = 'cursor-mode-style'
-    style.textContent = 'html[data-cursor-mode="dot"] .pc-ring, html[data-cursor-mode="dot"] .pc-lens { display: none !important; }'
+    style.textContent = 'html[data-cursor-mode="dot"] .pc-ring { display: none !important; }'
     document.head.appendChild(style)
   }
 }
