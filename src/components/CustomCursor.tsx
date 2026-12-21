@@ -70,13 +70,8 @@ html[data-theme="light"]{
   --pc-hot-fill: rgb(37 99 235 / .07);
 }
 /* the basics (position, opacity) are inline on the elements; these are only the looks that change with the state */
-.pc-lens{
-  position:fixed;left:0;top:0;z-index:89;width:36px;height:36px;margin:-18px 0 0 -18px;
-  border-radius:50%;pointer-events:none;opacity:0;background:rgb(0 105 255 / .92);
-  mix-blend-mode:color;will-change:transform,opacity;transition:opacity .22s ease;
-}
 @media (prefers-reduced-motion:reduce){
-  .pc-lens,.pc-ring{transition-duration:0s!important}
+  .pc-ring{transition-duration:0s!important}
 }
 .pc-ring path{ fill: var(--pc-fill); stroke: var(--pc-line); stroke-width: 1; stroke-linejoin: round; transition: stroke .25s ease, fill .25s ease, stroke-width .25s ease; }
 .pc-ring.is-grow path{ stroke: var(--pc-line-strong); }
@@ -89,8 +84,8 @@ html[data-theme="light"]{
 /* the screen is blurring while the navigation glides: keep the cursor calm and neutral */
 html[data-nav-gliding] .pc-ring path{ stroke: var(--pc-line) !important; fill: var(--pc-fill) !important; stroke-width: 1 !important; }
 /* narrow windows (phone size) and lite mode never show the custom cursor */
-@media (max-width: 767px){ .pc-lens, .pc-ring, .pc-dot{ display: none !important; } }
-html.lite-mode .pc-lens, html.lite-mode .pc-ring, html.lite-mode .pc-dot{ display: none !important; }
+@media (max-width: 767px){ .pc-ring, .pc-dot{ display: none !important; } }
+html.lite-mode .pc-ring, html.lite-mode .pc-dot{ display: none !important; }
 `
 
 /** Inline, so the cursor can never end up invisible because a stylesheet did not apply */
@@ -108,7 +103,7 @@ const DOT_INNER_STYLE: React.CSSProperties = {
   display: 'block', width: '100%', height: '100%', borderRadius: '50%', background: 'var(--pc-dot, #fff)',
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
+/* ══════════════════════════════════════════════════════════════════════════════════════════
  * Liquid engine (no DOM in here, only numbers)
  *
  * The ring is a closed skin made of 64 points that sit on a rounded rectangle (a circle, a pill, or the
@@ -117,7 +112,7 @@ const DOT_INNER_STYLE: React.CSSProperties = {
  * The dot is a solid ball: any skin point it would overlap is pushed out of the way (a pocket forms
  * around the ball, and its edge is eased into the calm skin so there is never a sharp corner).
  * The whole droplet is a heavy spring body that is dragged by the ball once the ball reaches the skin.
- * ═══════════════════════════════════════════════════════════════════════════ */
+ * ══════════════════════════════════════════════════════════════════════════════════════════ */
 /* ENGINE-START */
 const N = 64
 const NM = N - 1
@@ -453,7 +448,6 @@ const isAlive = (el: HTMLElement) => {
 
 export default function CustomCursor({ enabled = true }: { enabled?: boolean }) {
   const lite = useLiteMode()
-  const lens = useRef<HTMLDivElement>(null)
   const ring = useRef<SVGSVGElement>(null)
   const ringPath = useRef<SVGPathElement>(null)
   const dot = useRef<HTMLDivElement>(null)
@@ -487,7 +481,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
 
     const ptr = { x: window.innerWidth / 2, y: window.innerHeight / 2 }
     let shown = false
-    let lensTextActive = false
     let locked: HTMLElement | null = null // element the ring currently wraps
     let lockedRadius = 0
     let membraneCollapsed = false
@@ -496,7 +489,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       membraneCollapsed = collapsed
       gsap.killTweensOf(membraneScale)
       const scale = collapsed ? 0 : 1
-      if (lens.current) lens.current.style.opacity = shown && lensTextActive && !collapsed ? '1' : '0'
       if (immediate || reduced) {
         membraneScale.value = scale
         rp.setAttribute('transform', `scale(${scale})`)
@@ -566,55 +558,11 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
     const show = (on: boolean) => {
       shown = on
       if (!on) {
-        lensTextActive = false
         setMembraneCollapsed(false, true)
       }
-      if (lens.current) lens.current.style.opacity = on && lensTextActive && !membraneCollapsed ? '1' : '0'
       r.style.opacity = on ? '1' : '0'
       d.style.opacity = on ? '1' : '0'
       root.classList.toggle('has-cursor', on)
-    }
-
-    const textAtPointer = (target: Element | null) => {
-      if (!target || target.closest('a, button, [role="button"], input, textarea, select, [contenteditable="true"]')) {
-        return false
-      }
-
-      const textBlocks = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, dt, dd'
-      let scope: Element | null = target
-      while (scope && scope !== document.body) {
-        const hasDirectText = Array.from(scope.childNodes).some(
-          (node) => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim(),
-        )
-        const isTextBlock = scope.matches(textBlocks)
-        if (hasDirectText || isTextBlock) {
-          const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
-          let node: Node | null
-          while ((node = walker.nextNode())) {
-            if (!node.textContent?.trim()) continue
-            const range = document.createRange()
-            range.selectNodeContents(node)
-            const isHit = Array.from(range.getClientRects()).some(
-              (rect) =>
-                ptr.x >= rect.left &&
-                ptr.x <= rect.right &&
-                ptr.y >= rect.top &&
-                ptr.y <= rect.bottom,
-            )
-            range.detach()
-            if (isHit) return true
-          }
-          if (isTextBlock) return false
-        }
-        if (scope.matches('section, article, main')) return false
-        scope = scope.parentElement
-      }
-      return false
-    }
-
-    const refreshLens = (target: Element | null) => {
-      lensTextActive = textAtPointer(target)
-      if (lens.current) lens.current.style.opacity = shown && lensTextActive && !membraneCollapsed ? '1' : '0'
     }
 
     /* ── lock / release ── */
@@ -758,7 +706,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       release()
       if (membraneCollapsed) eng.anchor(ptr.x, ptr.y)
       setMembraneCollapsed(false)
-      if (lens.current) lens.current.style.opacity = '0'
       if (magnet) { releaseMagnet(magnet); magnet = null }
       setGrow(false)
       r.classList.remove('is-grow')
@@ -768,7 +715,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       zoneDirty = true
       // Re-evaluate what is under the cursor once the target section is reached and the blur is gone
       lastTarget = document.elementFromPoint(ptr.x, ptr.y)
-      refreshLens(lastTarget)
       evaluate(lastTarget)
     }
 
@@ -796,7 +742,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
       scrollRaf = requestAnimationFrame(() => {
         scrollRaf = 0
         lastTarget = document.elementFromPoint(ptr.x, ptr.y)
-        refreshLens(lastTarget)
         evaluate(lastTarget)
       })
     }
@@ -832,7 +777,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
         dotDirty = false
         const position = `translate3d(${ptr.x}px, ${ptr.y}px, 0)`
         d.style.transform = position
-        if (lens.current) lens.current.style.transform = position
         if (membraneCollapsed) r.style.transform = position
       }
 
@@ -844,7 +788,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
 
       if (moved) {
         moved = false
-        refreshLens(lastTarget)
         updateMagnet()
         evaluate(lastTarget)
       }
@@ -862,7 +805,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
             const t = document.elementFromPoint(ptr.x, ptr.y)
             if (t !== lastTarget) {
               lastTarget = t
-              refreshLens(t)
               updateMagnet()
               evaluate(t)
             }
@@ -1016,7 +958,6 @@ export default function CustomCursor({ enabled = true }: { enabled?: boolean }) 
   return createPortal(
     <>
       <style>{CURSOR_CSS}</style>
-      <div ref={lens} className="pc-lens" aria-hidden="true" />
       <svg ref={ring} className="pc-ring" aria-hidden="true" width="1" height="1" style={lite ? { ...RING_STYLE, display: 'none' } : RING_STYLE}>
         <path ref={ringPath} d="" transform="scale(1)" fill="none" stroke="rgba(255,255,255,.55)" strokeWidth="1" />
       </svg>
