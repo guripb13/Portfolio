@@ -99,10 +99,18 @@ html[data-theme="light"] {
 
 /* ───────── 3 · The tokens, driven by the slider ─────────
    Written once for both themes: the selector list matches the specificity of the light-theme token rules in
-   transparent-glass.css and nav-glass.css, and this file comes later, so it wins in both themes. */
+   transparent-glass.css and nav-glass.css, and this file comes later, so it wins in both themes.
+   The last four selectors are the PREVIEW SCOPE (same list as PREVIEW_SCOPE in lib/tintSettings.ts): while the Tint panel is
+   open the slider writes --tint-lo / -hi / -hi-inv on those elements only. A custom property that uses var() is resolved on
+   the element that declares it, so the tokens are declared again there, and they pick up the preview values. Outside the
+   scope nothing changes until the panel closes, which keeps dragging cheap. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (color: color-mix(in srgb, red, blue)) {
   :root,
-  html[data-theme="light"] {
+  html[data-theme="light"],
+  .hcx-root,
+  .cs-panel,
+  .tn-panel,
+  .mo-panel {
     /* surfaces that fade out below 80 and turn solid above it */
     --lg-nav-tint: color-mix(in srgb, color-mix(in srgb, var(--tn-b-nav) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-nav) var(--tint-hi));
     --lg-ghost-tint: color-mix(in srgb, color-mix(in srgb, var(--tn-b-ghost) var(--tint-lo), transparent) var(--tint-hi-inv), var(--tn-s-ghost) var(--tint-hi));
@@ -397,7 +405,11 @@ html.lite-mode .tn-panel, html.lite-mode .tn-reset { transition-duration: 0s !im
    The person's device asks for less transparency: every surface goes to its solid end, whatever the slider says
    (important beats the inline values lib/tintSettings.ts writes). */
 @media (prefers-reduced-transparency: reduce) {
-  :root {
+  :root,
+  .hcx-root,
+  .cs-panel,
+  .tn-panel,
+  .mo-panel {
     --tint-lo: 0% !important;
     --tint-hi: 100% !important;
     --tint-hi-inv: 0% !important;
