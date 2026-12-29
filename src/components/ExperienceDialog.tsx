@@ -17,7 +17,6 @@ const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').match
 export default function ExperienceDialog({ job, card, onClosed }: Props) {
   const backdrop = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const content = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const closing = useRef(false)
   const lenis = useLenis()
@@ -49,9 +48,7 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
     if (closing.current) return
     closing.current = true
     if (reduce()) return onClosed()
-    const items = content.current!.children
-    gsap.killTweensOf([progress.current, backdrop.current, ...items])
-    gsap.to([...items, closeButton.current], { opacity: 0, duration: 0.2, ease: 'power1.out' })
+    gsap.killTweensOf([progress.current, backdrop.current])
     gsap.to(backdrop.current, { opacity: 0, duration: 0.5, delay: 0.05, ease: 'power1.inOut' })
     gsap.to(progress.current, { p: 0, duration: 0.55, delay: 0.05, ease: 'power3.inOut', onUpdate: render, onComplete: onClosed })
   }
@@ -59,7 +56,6 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
   useLayoutEffect(() => {
     const original = card.style.opacity
     const state = progress.current
-    const items = content.current!.children
     if (reduce()) {
       state.p = 1
       render()
@@ -68,11 +64,9 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
       render()
       gsap.fromTo(backdrop.current, { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'power1.out' })
       gsap.to(state, { p: 1, duration: 0.65, ease: 'power3.inOut', onUpdate: render })
-      gsap.fromTo(items, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.45, delay: 0.3, stagger: 0.05, ease: 'power2.out' })
-      gsap.fromTo(closeButton.current, { opacity: 0 }, { opacity: 1, duration: 0.3, delay: 0.45 })
     }
     return () => {
-      gsap.killTweensOf([state, backdrop.current, closeButton.current, ...items])
+      gsap.killTweensOf([state, backdrop.current])
       card.style.opacity = original
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -131,7 +125,7 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
           </svg>
         </button>
 
-        <div ref={content} data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-10 pt-16 text-center sm:px-14 sm:pb-14 sm:pt-20">
+        <div data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-10 pt-16 text-center sm:px-14 sm:pb-14 sm:pt-20">
           <p className="mx-auto inline-block rounded-full border border-neon/30 bg-neon/10 px-4 py-1.5 text-sm text-neon-soft">{job.period}</p>
           <h3 id="experience-dialog-title" className="mt-5 text-balance text-[clamp(1.6rem,4.5vw,2.5rem)] leading-tight">{job.role}</h3>
           <p className="mt-2 text-balance text-frost/90">{job.company}</p>
