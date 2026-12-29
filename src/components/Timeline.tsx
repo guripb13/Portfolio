@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { gsap, ScrollTrigger, useGSAP } from '../lib/gsap'
-import { resume } from '../data/resume'
+import { resume, type Job } from '../data/resume'
 import { getLite } from '../lib/liteMode'
 import GlassCard from './GlassCard'
+import ExperienceDialog from './ExperienceDialog'
 
 /** Phones and touch-only screens. Everything marked 'mobile only' below is OFF on desktop (mouse + wide window). */
 const MOBILE_MQ = '(max-width: 767px), (hover: none) and (pointer: coarse)'
@@ -10,6 +11,7 @@ const MOBILE_MQ = '(max-width: 767px), (hover: none) and (pointer: coarse)'
 /** Vertical timeline whose gradient line draws itself with scroll; each milestone pops in. */
 export default function Timeline() {
   const root = useRef<HTMLElement>(null)
+  const [opened, setOpened] = useState<{ job: Job; card: HTMLElement } | null>(null)
 
   useGSAP(() => {
     const mm = gsap.matchMedia()
@@ -137,17 +139,26 @@ export default function Timeline() {
                   {/* hover glow: crisp orbiting border + soft halo */}
                   <span aria-hidden="true" className="tl-halo" />
                   <span aria-hidden="true" className="tl-ring" />
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-label={`View details: ${job.role} at ${job.company}`}
+                    onClick={(e) => setOpened({ job, card: e.currentTarget.parentElement! })}
+                    className="absolute inset-0 z-10 cursor-pointer rounded-[inherit]"
+                  />
 
                   <p className="text-sm text-neon-soft">{job.period}</p>
                   <h3 className="mt-2 text-2xl md:text-[2.5rem] md:max-lg:mt-1 md:max-lg:text-[1.5rem]">{job.role}</h3>
                   <p className="mt-1 font-medium text-[0.8rem]  text-mist text-frost/90 md:max-lg:text-[0.875rem]">{job.company}</p>
                   <p lang="en" className="mt-4 text-justify  text-[0.9rem] leading-[1.65] text-mist md:max-lg:mt-3 md:max-lg:text-[0.8rem] md:max-lg:leading-[1.5]">{job.summary}</p>
+                  <p aria-hidden="true" className="mt-4 text-sm text-neon-soft">View details</p>
                 </GlassCard>
               </li>
             )
           })}
         </ol>
       </div>
+      {opened && <ExperienceDialog {...opened} onClosed={() => setOpened(null)} />}
     </section>
   )
 }
