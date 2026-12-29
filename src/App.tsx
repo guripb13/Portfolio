@@ -5,6 +5,7 @@ import type { CertificateFlipState } from './lib/certificateFlip'
 import { glideTo } from './lib/navLock'
 import { useShouldReduceMotion } from './lib/motion'
 import { markLayoutReady } from './lib/siteLoad'
+import { useFlickScroll } from './lib/flickScroll'
 import CustomCursor from './components/CustomCursor'
 import AmbientGlow from './components/AmbientGlow'
 import SectionBackdrop from './components/SectionBackdrop'
@@ -29,6 +30,7 @@ const ProjectsSection = memo(Projects)
 /** Keeps ScrollTrigger in sync with Lenis' smoothed scroll position. */
 function ScrollSync() {
   useLenis(() => ScrollTrigger.update())
+  useFlickScroll()
   return null
 }
 
