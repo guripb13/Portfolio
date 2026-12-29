@@ -23,49 +23,70 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
   const lenis = useLenis()
   const skills = experienceSkills[job.company] ?? []
 
-  /** Transform that lays the centred panel exactly over the card. */
-  const overCard = () => {
+  const progress = useRef({ p: 0 }) // 0 = sitting on the card, 1 = open in the centre
+
+  /** Draws one frame. The panel is never scaled (that squashes text): it moves and its visible area grows. */
+  const render = () => {
+    const el = panel.current
+    if (!el) return
+    const { p } = progress.current
     const from = card.getBoundingClientRect()
-    const to = panel.current!.getBoundingClientRect()
-    return {
-      x: from.left + from.width / 2 - (to.left + to.width / 2),
-      y: from.top + from.height / 2 - (to.top + to.height / 2),
-      scaleX: from.width / to.width,
-      scaleY: from.height / to.height,
-    }
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    const rest = 1 - p
+    const x = (from.left + from.width / 2 - (el.offsetLeft + w / 2)) * rest
+    const y = (from.top + from.height / 2 - (el.offsetTop + h / 2)) * rest
+    const cutX = (Math.max(0, w - from.width) / 2) * rest
+    const cutY = (Math.max(0, h - from.height) / 2) * rest
+    const fade = Math.min(1, p / 0.3) // card and panel cross-fade near the card end
+    el.style.transform = p === 1 ? '' : `translate3d(${x}px, ${y}px, 0)`
+    el.style.clipPath = p === 1 ? '' : `inset(${cutY}px ${cutX}px round 24px)`
+    el.style.opacity = String(fade)
+    card.style.opacity = String(1 - fade)
   }
 
   const close = () => {
     if (closing.current) return
     closing.current = true
     if (reduce()) return onClosed()
-    gsap.to(content.current, { opacity: 0, duration: 0.15, overwrite: true })
-    gsap.to(backdrop.current, { opacity: 0, duration: 0.45, overwrite: true })
-    gsap.to(panel.current, { ...overCard(), duration: 0.45, ease: 'power3.inOut', overwrite: true, onComplete: onClosed })
+    const items = content.current!.children
+    gsap.killTweensOf([progress.current, backdrop.current, ...items])
+    gsap.to([...items, closeButton.current], { opacity: 0, duration: 0.2, ease: 'power1.out' })
+    gsap.to(backdrop.current, { opacity: 0, duration: 0.5, delay: 0.05, ease: 'power1.inOut' })
+    gsap.to(progress.current, { p: 0, duration: 0.55, delay: 0.05, ease: 'power3.inOut', onUpdate: render, onComplete: onClosed })
   }
 
   useLayoutEffect(() => {
-    if (reduce()) return
-    const ctx = gsap.context(() => {
-      gsap.from(backdrop.current, { opacity: 0, duration: 0.35 })
-      gsap.from(panel.current, { ...overCard(), duration: 0.6, ease: 'power4.out' })
-      gsap.from(content.current, { opacity: 0, duration: 0.35, delay: 0.2 })
-    })
-    return () => ctx.revert()
+    const original = card.style.opacity
+    const state = progress.current
+    const items = content.current!.children
+    if (reduce()) {
+      state.p = 1
+      render()
+    } else {
+      state.p = 0
+      render()
+      gsap.fromTo(backdrop.current, { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'power1.out' })
+      gsap.to(state, { p: 1, duration: 0.65, ease: 'power3.inOut', onUpdate: render })
+      gsap.fromTo(items, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.45, delay: 0.3, stagger: 0.05, ease: 'power2.out' })
+      gsap.fromTo(closeButton.current, { opacity: 0 }, { opacity: 1, duration: 0.3, delay: 0.45 })
+    }
+    return () => {
+      gsap.killTweensOf([state, backdrop.current, closeButton.current, ...items])
+      card.style.opacity = original
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // While open: freeze the page, hide the source card, keep focus in the dialog
+  // While open: freeze the page, keep focus in the dialog
   useEffect(() => {
     const root = document.getElementById('root')
     const trigger = document.activeElement as HTMLElement | null
     lenis?.stop()
-    card.style.visibility = 'hidden'
     if (root) root.inert = true
     closeButton.current?.focus({ preventScroll: true })
     return () => {
       lenis?.start()
-      card.style.visibility = ''
       if (root) root.inert = false
       trigger?.focus({ preventScroll: true })
     }
@@ -87,7 +108,7 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
   return createPortal(
     <div className="fixed inset-0 z-[70] grid place-items-center p-4 sm:p-8">
       {/* Click anywhere outside the card -> close */}
-      <div ref={backdrop} onClick={close} aria-hidden="true" className="absolute inset-0 bg-black/70 backdrop-blur-md" />
+      <div ref={backdrop} onClick={close} aria-hidden="true" className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
 
       <div
         ref={panel}
