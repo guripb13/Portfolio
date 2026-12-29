@@ -20,18 +20,10 @@ const spring = (t: number) => (1 - (1 + 8 * t) * Math.exp(-8 * t)) / (1 - 9 * Ma
 const mix = (a: number, b: number, t: number) => a + (b - a) * t
 const clamp = (n: number) => Math.min(1, Math.max(0, n))
 
-const MAX_ZOOM = 1.35
-
 export default function ExperienceDialog({ job, card, onClosed }: Props) {
   const backdrop = useRef<HTMLDivElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const scroller = useRef<HTMLDivElement>(null)
-  const frame = useRef<HTMLDivElement>(null) // reserves the enlarged size of the text
-  const text = useRef<HTMLDivElement>(null) // the card's own text, scaled up
-  const flight = useRef<HTMLDivElement>(null)
-  const flyer = useRef<HTMLElement | null>(null)
-  const zoom = useRef(1)
   const closeButton = useRef<HTMLButtonElement>(null)
   const closing = useRef(false)
   const lenis = useLenis()
@@ -39,111 +31,47 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
 
   const progress = useRef({ p: 0 }) // 0 = sitting on the card, 1 = open in the centre
 
-  const cardText = () => Array.from(card.querySelectorAll<HTMLElement>(':scope > p, :scope > h3'))
-
   /**
-   * Copies the card's text into the dialog at the card's own width, then enlarges it as one piece. Every line breaks
-   * exactly where it does on the card, so no word ever jumps, re-wraps or cross-fades during the animation.
+   * The dialog is laid out once, at its final size, and never moves or scales. The card's own shape grows around it:
+   * a clip window starts at the card's rectangle and opens to the full dialog, so the skills and details stay still
+   * and are simply revealed as the card expands.
    */
-  const fit = () => {
-    const dialog = panel.current
-    const box = frame.current
-    const block = text.current
-    const source = cardText()
-    if (!dialog || !box || !block || !scroller.current || !source.length) return
-
-    const width = source[0].offsetWidth
-    const pad = parseFloat(getComputedStyle(scroller.current).paddingLeft)
-    const room = window.innerWidth - (window.innerWidth < 640 ? 32 : 64) - 2 * pad - 2
-    const k = Math.min(MAX_ZOOM, room / width)
-    zoom.current = k
-
-    block.replaceChildren(
-      ...source.map((el) => {
-        const copy = el.cloneNode(true) as HTMLElement
-        copy.style.visibility = ''
-        return copy
-      }),
-    )
-    // "View details" belongs to the card only: keep it out of the layout, it just dissolves during the animation
-    const hint = block.lastElementChild as HTMLElement
-    Object.assign(hint.style, { position: 'absolute', top: '100%', left: '0', opacity: '0' })
-    hint.dataset.hint = ''
-
-    block.style.width = `${width}px`
-    block.style.transform = `scale(${k})`
-    box.style.width = `${width * k}px`
-    box.style.height = `${block.offsetHeight * k}px`
-    dialog.style.width = `${width * k + 2 * pad + 2}px`
-  }
-
-  /** Lifts the text into a free layer, so it can travel outside the dialog's clipping box. */
-  const takeOff = () => {
-    const block = text.current
-    if (!block || !flight.current || flyer.current) return
-    const rect = block.getBoundingClientRect()
-    const copy = block.cloneNode(true) as HTMLElement
-    Object.assign(copy.style, { position: 'absolute', left: `${rect.left}px`, top: `${rect.top}px`, visibility: '' })
-    flight.current.appendChild(copy)
-    flyer.current = copy
-    block.style.visibility = 'hidden'
-  }
-
-  /** Puts the real text back and removes the travelling copy. */
-  const land = () => {
-    flyer.current?.remove()
-    flyer.current = null
-    if (text.current) text.current.style.visibility = ''
-  }
-
-  /** Draws one frame. The background changes size; the text only moves and scales uniformly. */
   const render = () => {
     const dialog = panel.current
     const bg = surface.current
-    const block = text.current
-    if (!dialog || !bg || !block) return
+    if (!dialog || !bg) return
     const { p } = progress.current
     const open = p === 1
     const from = card.getBoundingClientRect()
     const to = dialog.getBoundingClientRect()
-    const fade = clamp(p / 0.25) // the card's glass turns into the solid surface while everything moves fastest
+    const fade = clamp(p / 0.12) // the card hands over to the dialog almost immediately, the growth does the rest
 
-    Object.assign(bg.style, {
-      display: open ? 'none' : 'block',
-      left: `${mix(from.left, to.left, p)}px`,
-      top: `${mix(from.top, to.top, p)}px`,
-      width: `${mix(from.width, to.width, p)}px`,
-      height: `${mix(from.height, to.height, p)}px`,
-      borderRadius: `${mix(parseFloat(getComputedStyle(card).borderRadius), parseFloat(getComputedStyle(dialog).borderRadius), p)}px`,
-      opacity: String(fade),
-    })
+    // Inset of the dialog's box that matches the card's box (0 at the start, full box at the end)
+    const il = Math.max(0, (from.left - to.left) * (1 - p))
+    const it = Math.max(0, (from.top - to.top) * (1 - p))
+    const ir = Math.max(0, (to.right - from.right) * (1 - p))
+    const ib = Math.max(0, (to.bottom - from.bottom) * (1 - p))
+    const radius = mix(parseFloat(getComputedStyle(card).borderRadius), 24, p)
+
+    dialog.style.clipPath = open ? '' : `inset(${it}px ${ir}px ${ib}px ${il}px round ${radius}px)`
+    dialog.style.opacity = String(fade)
     dialog.style.background = open ? '' : 'transparent'
     dialog.style.borderColor = open ? '' : 'transparent'
     dialog.style.boxShadow = open ? '' : 'none'
-    // Nothing in the dialog may show outside the background while it is still growing or shrinking
-    const left = mix(from.left, to.left, p)
-    const top = mix(from.top, to.top, p)
-    dialog.style.clipPath = open
-      ? ''
-      : `inset(${top - to.top}px ${to.right - left - mix(from.width, to.width, p)}px ${to.bottom - top - mix(from.height, to.height, p)}px ${left - to.left}px)`
     card.style.opacity = String(1 - fade)
     dialog.querySelectorAll<HTMLElement>('[data-extra]').forEach((el) => {
-      el.style.opacity = open ? '' : String(clamp((p - 0.6) / 0.4))
+      el.style.opacity = open ? '' : '1'
     })
-
-    const copy = flyer.current
-    if (copy) {
-      const start = cardText()[0].getBoundingClientRect()
-      const end = block.getBoundingClientRect()
-      const scale = mix(1, zoom.current, p)
-      const x = mix(start.left, end.left, p) - parseFloat(copy.style.left)
-      const y = mix(start.top, end.top, p) - parseFloat(copy.style.top)
-      copy.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
-      // If the dialog was scrolled, the part above its top edge stays hidden while closing
-      const cut = (Math.max(0, scroller.current!.getBoundingClientRect().top - end.top) / zoom.current) * p
-      copy.style.clipPath = cut ? `inset(${cut}px 0 -10% 0)` : ''
-      copy.querySelector<HTMLElement>('[data-hint]')!.style.opacity = String(1 - clamp(p / 0.2))
-    }
+    // The solid surface grows with the window so the card's glass turns into the dialog's background
+    Object.assign(bg.style, {
+      display: open ? 'none' : 'block',
+      left: `${from.left + (to.left - from.left) * p}px`,
+      top: `${from.top + (to.top - from.top) * p}px`,
+      width: `${from.width + (to.width - from.width) * p}px`,
+      height: `${from.height + (to.height - from.height) * p}px`,
+      borderRadius: `${radius}px`,
+      opacity: String(fade),
+    })
   }
 
   const close = () => {
@@ -151,9 +79,6 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
     closing.current = true
     if (reduce()) return onClosed()
     gsap.killTweensOf([progress.current, backdrop.current])
-    takeOff()
-    render()
-    cardText().forEach((el) => (el.style.visibility = 'hidden'))
     gsap.to(backdrop.current, { opacity: 0, duration: 0.5, ease: 'power2.out' })
     gsap.to(progress.current, { p: 0, duration: 0.55, ease: spring, onUpdate: render, onComplete: onClosed })
   }
@@ -161,27 +86,17 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
   useLayoutEffect(() => {
     const original = card.style.opacity
     const state = progress.current
-    fit()
     if (reduce()) {
       state.p = 1
       render()
     } else {
       state.p = 0
-      takeOff()
       render()
-      cardText().forEach((el) => (el.style.visibility = 'hidden'))
       gsap.fromTo(backdrop.current, { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'power2.out' })
-      gsap.to(state, { p: 1, duration: 0.65, ease: spring, onUpdate: render, onComplete: land })
+      gsap.to(state, { p: 1, duration: 0.65, ease: spring, onUpdate: render })
     }
-    const onResize = () => {
-      if (!closing.current) fit()
-    }
-    window.addEventListener('resize', onResize)
     return () => {
-      window.removeEventListener('resize', onResize)
       gsap.killTweensOf([state, backdrop.current])
-      land()
-      cardText().forEach((el) => (el.style.visibility = ''))
       card.style.opacity = original
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -244,15 +159,15 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
           </svg>
         </button>
 
-        <div ref={scroller} data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-8 pt-16 sm:px-12 sm:pb-12">
-          <div ref={frame}>
-            <div ref={text} className="relative origin-top-left" />
-          </div>
+        <div data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-8 pt-16 text-left sm:px-12 sm:pb-12">
+          <p data-extra className="inline-block rounded-full border border-neon/30 bg-neon/10 px-4 py-1.5 text-sm text-neon-soft">{job.period}</p>
+          <h3 id="experience-dialog-title" className="mt-5 text-balance text-[clamp(1.6rem,4.5vw,2.5rem)] leading-tight">{job.role}</h3>
+          <p className="mt-2 text-balance font-medium text-frost/90">{job.company}</p>
+          <p className="mt-6 max-w-prose text-pretty leading-relaxed text-mist">{job.summary}</p>
 
           {skills.length > 0 && (
             <div data-extra>
-              <div aria-hidden="true" className="mt-8 h-px w-16 bg-neon/50" />
-              <h4 className="mt-6 text-lg">Skills gained</h4>
+              <h4 className="mt-8 text-lg">Skills gained</h4>
               <ul className="mt-4 flex flex-wrap gap-2">
                 {skills.map((skill) => (
                   <li key={skill} className="rounded-full border border-neon/25 px-3.5 py-1.5 text-sm text-frost">{skill}</li>
@@ -263,8 +178,6 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
         </div>
       </div>
 
-      {/* Text in flight between the card and the dialog */}
-      <div ref={flight} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden" />
     </div>,
     document.body,
   )
