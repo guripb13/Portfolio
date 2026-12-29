@@ -22,7 +22,6 @@ const clamp = (n: number) => Math.min(1, Math.max(0, n))
 
 export default function ExperienceDialog({ job, card, onClosed }: Props) {
   const backdrop = useRef<HTMLDivElement>(null)
-  const surface = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const closing = useRef(false)
@@ -32,46 +31,32 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
   const progress = useRef({ p: 0 }) // 0 = sitting on the card, 1 = open in the centre
 
   /**
-   * The dialog is laid out once, at its final size, and never moves or scales. The card's own shape grows around it:
-   * a clip window starts at the card's rectangle and opens to the full dialog, so the skills and details stay still
-   * and are simply revealed as the card expands.
+   * The whole dialog moves as one piece, like an iOS app zooming out of its icon: it starts at the card's size and
+   * position (scaled uniformly, so no text re-wraps or squashes) and grows to its full size. Title, summary and skills
+   * all travel with the card.
    */
   const render = () => {
     const dialog = panel.current
-    const bg = surface.current
-    if (!dialog || !bg) return
+    if (!dialog) return
     const { p } = progress.current
-    const open = p === 1
     const from = card.getBoundingClientRect()
-    const to = dialog.getBoundingClientRect()
-    const fade = clamp(p / 0.12) // the card hands over to the dialog almost immediately, the growth does the rest
+    const fade = clamp(p / 0.15) // the card's glass hands over to the dialog right at the start
 
-    // Inset of the dialog's box that matches the card's box (0 at the start, full box at the end)
-    const il = Math.max(0, (from.left - to.left) * (1 - p))
-    const it = Math.max(0, (from.top - to.top) * (1 - p))
-    const ir = Math.max(0, (to.right - from.right) * (1 - p))
-    const ib = Math.max(0, (to.bottom - from.bottom) * (1 - p))
-    const radius = mix(parseFloat(getComputedStyle(card).borderRadius), 24, p)
+    // Layout box of the dialog (ignores transforms): its top-left sits at (L, T) in the viewport
+    const L = dialog.offsetLeft
+    const T = dialog.offsetTop
+    const W = dialog.offsetWidth
+    const s = mix(Math.min(1, from.width / W), 1, p)
+    const tx = mix(from.left - L, 0, p)
+    const ty = mix(from.top - T, 0, p)
 
-    dialog.style.clipPath = open ? '' : `inset(${it}px ${ir}px ${ib}px ${il}px round ${radius}px)`
+    dialog.style.transformOrigin = '0 0'
+    dialog.style.transform = p === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${s})`
     dialog.style.opacity = String(fade)
-    dialog.style.background = open ? '' : 'transparent'
-    dialog.style.borderColor = open ? '' : 'transparent'
-    dialog.style.boxShadow = open ? '' : 'none'
+    dialog.style.background = p === 1 ? '' : 'transparent'
+    dialog.style.borderColor = p === 1 ? '' : 'transparent'
+    dialog.style.boxShadow = p === 1 ? '' : 'none'
     card.style.opacity = String(1 - fade)
-    dialog.querySelectorAll<HTMLElement>('[data-extra]').forEach((el) => {
-      el.style.opacity = open ? '' : '1'
-    })
-    // The solid surface grows with the window so the card's glass turns into the dialog's background
-    Object.assign(bg.style, {
-      display: open ? 'none' : 'block',
-      left: `${from.left + (to.left - from.left) * p}px`,
-      top: `${from.top + (to.top - from.top) * p}px`,
-      width: `${from.width + (to.width - from.width) * p}px`,
-      height: `${from.height + (to.height - from.height) * p}px`,
-      borderRadius: `${radius}px`,
-      opacity: String(fade),
-    })
   }
 
   const close = () => {
@@ -134,9 +119,6 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
       {/* Click anywhere outside the card -> close */}
       <div ref={backdrop} onClick={close} aria-hidden="true" className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
 
-      {/* The morphing background: a card-sized box at the start, the dialog at the end */}
-      <div ref={surface} aria-hidden="true" className="pointer-events-none absolute hidden border border-neon/30 bg-deep shadow-2xl" />
-
       <div
         ref={panel}
         role="dialog"
@@ -150,7 +132,6 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
           type="button"
           onClick={close}
           aria-label="Close"
-          data-extra
           data-cursor-preserve
           className="absolute right-3 top-3 z-10 grid size-10 cursor-pointer place-items-center rounded-full border border-neon/30 bg-deep text-frost transition-colors hover:bg-neon/20"
         >
@@ -160,13 +141,13 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
         </button>
 
         <div data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-8 pt-16 text-left sm:px-12 sm:pb-12">
-          <p data-extra className="inline-block rounded-full border border-neon/30 bg-neon/10 px-4 py-1.5 text-sm text-neon-soft">{job.period}</p>
+          <p className="inline-block rounded-full border border-neon/30 bg-neon/10 px-4 py-1.5 text-sm text-neon-soft">{job.period}</p>
           <h3 id="experience-dialog-title" className="mt-5 text-balance text-[clamp(1.6rem,4.5vw,2.5rem)] leading-tight">{job.role}</h3>
           <p className="mt-2 text-balance font-medium text-frost/90">{job.company}</p>
           <p className="mt-6 max-w-prose text-pretty leading-relaxed text-mist">{job.summary}</p>
 
           {skills.length > 0 && (
-            <div data-extra>
+            <div>
               <h4 className="mt-8 text-lg">Skills gained</h4>
               <ul className="mt-4 flex flex-wrap gap-2">
                 {skills.map((skill) => (
