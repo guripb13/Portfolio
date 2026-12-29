@@ -204,13 +204,13 @@ export const resume = {
     {
       company: 'SLIET (Sant Longowal Institute of Engineering & Technology)',
       role: 'Diploma Student — Computer Science & Engineering',
-      period: '2021 to Present',
+      period: '2024 to Present',
       summary: 'Pursuing a structured diploma curriculum in Computer Science, mastering foundational programming in C and Python, operating systems, data structures, and applied AI.',
     },
     {
       company: 'Harvard Online / edX',
       role: 'CS50 Student',
-      period: '2023 to 2024',
+      period: '2024 to Present',
       summary: 'Completed intensive coursework on foundational AI and machine learning in Python, covering heavy search, Bayesian probability, optimization, and deep learning architectures.',
     },
   ] satisfies Job[],
