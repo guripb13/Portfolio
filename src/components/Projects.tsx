@@ -22,6 +22,7 @@ const DRAG_START = 6      // px of mouse movement before a press turns into a dr
 const EDGE_RESIST = 0.35  // dragging past the first / last card only moves this fraction
 const FLING_MS = 260      // how far a fast flick keeps travelling (in ms of its speed)
 const MAX_FLING = 3       // one flick can carry at most this many certificates
+const FAST_TICKS = 4      // this many wheel ticks inside ~400 ms counts as a fast spin: the page scrolls, not the carousel
 const SPRING = 13         // how snappy the cards settle (higher = faster, always smooth: it is a critically damped spring)
 
 const ArrowIcon = ({ dir }: { dir: 'l' | 'r' }) => (
@@ -211,7 +212,8 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
-    const w = { acc: 0, last: 0, until: 0 }
+    const w = { acc: 0, last: 0, until: 0, fastUntil: 0 }
+    const ticks: number[] = [] // timestamps of recent wheel events, to measure how fast the wheel is being spun
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.defaultPrevented) return // pinch-zoom / already handled
       if (drag.current.moved || rail.current.down) return // a drag is in progress
@@ -219,12 +221,28 @@ function CertCarousel({ onOpenProject, syncActiveIndex }: ProjectsProps) {
       if (!d) return
       if (e.deltaMode === 1) d *= 16
       else if (e.deltaMode === 2) d *= 400
+      const now = performance.now()
+      // Many ticks in a short time = a hard, fast spin: the carousel must not drift sideways. Freeze its glide, snap to the
+      // nearest certificate, and give the wheel back to the page (the event is not prevented, so the page scrolls down/up).
+      while (ticks.length && now - ticks[0] > 400) ticks.shift()
+      ticks.push(now)
+      if (ticks.length >= FAST_TICKS) w.fastUntil = now + 500
+      if (now < w.fastUntil) {
+        const s = m.current
+        if (s.running) {
+          s.target = clamp(Math.round(s.pos))
+          s.vel = 0
+          stop()
+          layout(s.pos)
+        }
+        w.acc = 0
+        return
+      }
       const dir = d > 0 ? 1 : -1
       const next = Math.round(m.current.target) + dir
       if (next < 0 || next > MAX) return // end of the row: the page scrolls
       e.preventDefault()
       e.stopPropagation() // the smooth-scroll library listens on the window: it must not also move the page
-      const now = performance.now()
       if (now < w.until) return
       if (now - w.last > 160) w.acc = 0
       w.last = now
