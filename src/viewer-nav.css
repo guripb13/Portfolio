@@ -77,3 +77,17 @@ html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel n
 html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel navigation"] > div > button:not([class*="bg-neon"]):hover {
   background: rgb(14 19 38 / .5);
 }
+
+/* Close button: the "Esc" badge and its letters sit on the same visual middle line as the word "Close".
+   (The mono font draws its capitals high in the line box, and "Close" reads 1px above the button's middle.) */
+@media (min-width: 1280px) {
+  html #project-viewer-modal button[aria-label="Close project viewer"] kbd {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding-block: 4px 0;
+    line-height: 1;
+    position: relative;
+    top: -1px;
+  }
+}
