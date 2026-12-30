@@ -14,8 +14,10 @@ interface Props {
 // Like the certificate lightbox, only the OS setting removes this animation
 const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** Critically damped spring, like iOS opening and closing an app: quick to move, long soft landing, no bounce. */
-const spring = (t: number) => (1 - (1 + 8 * t) * Math.exp(-8 * t)) / (1 - 9 * Math.exp(-8))
+// Ease in and out: slow at the beginning, quicker in the middle, slow at the end. Same curve for opening and closing
+const EASE = 'power3.inOut'
+const OPEN_SECONDS = 0.8
+const CLOSE_SECONDS = 0.7
 
 // How much each line of the card grows, and the space above it once open: date, title, company, summary, "View details"
 const GROW = [1.2, 1.3, 1.35, 1.35, 1]
@@ -129,8 +131,8 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
     closing.current = true
     if (reduce()) return onClosed()
     gsap.killTweensOf([progress.current, backdrop.current])
-    gsap.to(backdrop.current, { opacity: 0, duration: 0.5, ease: 'power2.out' })
-    gsap.to(progress.current, { p: 0, duration: 0.55, ease: spring, onUpdate: render, onComplete: onClosed })
+    gsap.to(backdrop.current, { opacity: 0, duration: CLOSE_SECONDS, ease: EASE })
+    gsap.to(progress.current, { p: 0, duration: CLOSE_SECONDS, ease: EASE, onUpdate: render, onComplete: onClosed })
   }
 
   useLayoutEffect(() => {
@@ -142,8 +144,8 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
     } else {
       state.p = 0
       render()
-      gsap.fromTo(backdrop.current, { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'power2.out' })
-      gsap.to(state, { p: 1, duration: 0.65, ease: spring, onUpdate: render })
+      gsap.fromTo(backdrop.current, { opacity: 0 }, { opacity: 1, duration: OPEN_SECONDS, ease: EASE })
+      gsap.to(state, { p: 1, duration: OPEN_SECONDS, ease: EASE, onUpdate: render })
     }
     return () => {
       gsap.killTweensOf([state, backdrop.current])
