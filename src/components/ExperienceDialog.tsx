@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useLenis } from 'lenis/react'
 import { gsap } from '../lib/gsap'
@@ -17,8 +17,34 @@ const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').match
 /** Critically damped spring, like iOS opening and closing an app: quick to move, long soft landing, no bounce. */
 const spring = (t: number) => (1 - (1 + 8 * t) * Math.exp(-8 * t)) / (1 - 9 * Math.exp(-8))
 
-const mix = (a: number, b: number, t: number) => a + (b - a) * t
-const clamp = (n: number) => Math.min(1, Math.max(0, n))
+// How much each line of the card grows, and the space above it once open: date, title, company, summary, "View details"
+const GROW = [1.2, 1.3, 1.35, 1.35, 1]
+const SPACE = [0, 12, 10, 24, 0]
+
+/** The card's own text elements. The dialog renders them with the same classes and width, so no line ever re-wraps. */
+const readCard = (card: HTMLElement) => {
+  const items = [...card.querySelectorAll<HTMLElement>(':scope > p, :scope > h3')]
+  const room = Math.min(window.innerWidth - 32, 672) - (window.innerWidth < 640 ? 48 : 96)
+  // About 325px goes to padding, spacing and skills; grow less on short screens so there is little or no scrolling
+  const fit = (window.innerHeight - 390) / items.slice(0, 4).reduce((sum, el) => sum + el.offsetHeight, 0)
+  return items.map((el, i) => ({
+    Tag: el.tagName.toLowerCase() as 'p' | 'h3',
+    className: el.className,
+    text: el.textContent,
+    width: el.offsetWidth,
+    scale: Math.max(1, Math.min(GROW[i], room / el.offsetWidth, fit)),
+  }))
+}
+
+/** Gives a scaled line the layout height it visibly takes (a transform alone does not). */
+function Sized({ scale, width, children }: { scale: number; width: number; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current!
+    el.style.height = `${(el.firstElementChild as HTMLElement).offsetHeight * scale}px`
+  })
+  return <div ref={box} style={{ width: width * scale }}>{children}</div>
+}
 
 export default function ExperienceDialog({ job, card, onClosed }: Props) {
   const backdrop = useRef<HTMLDivElement>(null)
@@ -27,36 +53,46 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
   const closing = useRef(false)
   const lenis = useLenis()
   const skills = experienceSkills[job.company] ?? []
+  const [lines] = useState(() => readCard(card))
 
   const progress = useRef({ p: 0 }) // 0 = sitting on the card, 1 = open in the centre
 
   /**
-   * The whole dialog moves as one piece, like an iOS app zooming out of its icon: it starts at the card's size and
-   * position (scaled uniformly, so no text re-wraps or squashes) and grows to its full size. Title, summary and skills
-   * all travel with the card.
+   * One frame, Apple style: the box grows out of the card while every line of text travels from its place on the card
+   * to its place in the open view. Nothing is swapped or cross-faded.
    */
   const render = () => {
-    const dialog = panel.current
-    if (!dialog) return
+    const el = panel.current
+    if (!el) return
     const { p } = progress.current
+    const rest = 1 - p
     const from = card.getBoundingClientRect()
-    const fade = clamp(p / 0.15) // the card's glass hands over to the dialog right at the start
+    const sources = card.querySelectorAll<HTMLElement>(':scope > p, :scope > h3')
+    const moving = [...el.querySelectorAll<HTMLElement>('[data-move]')]
 
-    // Layout box of the dialog (ignores transforms): its top-left sits at (L, T) in the viewport
-    const L = dialog.offsetLeft
-    const T = dialog.offsetTop
-    const W = dialog.offsetWidth
-    const s = mix(Math.min(1, from.width / W), 1, p)
-    const tx = mix(from.left - L, 0, p)
-    const ty = mix(from.top - T, 0, p)
+    // Measure where everything rests, without any transform
+    el.style.transform = ''
+    moving.forEach((line) => { line.style.transform = '' })
+    const box = el.getBoundingClientRect()
+    const rests = moving.map((line) => line.getBoundingClientRect())
+    const dx = from.left + from.width / 2 - (box.left + box.width / 2)
+    const dy = from.top + from.height / 2 - (box.top + box.height / 2)
 
-    dialog.style.transformOrigin = '0 0'
-    dialog.style.transform = p === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${s})`
-    dialog.style.opacity = String(fade)
-    dialog.style.background = p === 1 ? '' : 'transparent'
-    dialog.style.borderColor = p === 1 ? '' : 'transparent'
-    dialog.style.boxShadow = p === 1 ? '' : 'none'
-    card.style.opacity = String(1 - fade)
+    el.style.transform = p === 1 ? '' : `translate(${dx * rest}px, ${dy * rest}px)`
+    el.style.clipPath = p === 1 ? '' : `inset(${((box.height - from.height) / 2) * rest}px ${((box.width - from.width) / 2) * rest}px round 24px)`
+    moving.forEach((line, i) => {
+      const start = sources[i].getBoundingClientRect()
+      const x = (start.left - rests[i].left - dx) * rest
+      const y = (start.top - rests[i].top - dy) * rest
+      line.style.transform = p === 1 ? '' : `translate(${x}px, ${y}px) scale(${1 + (lines[i].scale - 1) * p})`
+      if (p === 1) line.style.transform = `scale(${lines[i].scale})`
+    })
+
+    // Only what exists on one side fades: "View details" leaves, the close button and skills arrive
+    const hint = moving[4]
+    if (hint) hint.style.opacity = String(Math.max(0, 1 - p * 3))
+    el.querySelectorAll<HTMLElement>('[data-extra]').forEach((n) => { n.style.opacity = String(Math.max(0, (p - 0.6) / 0.4)) })
+    card.style.opacity = '0' // the dialog stands exactly where the card was
   }
 
   const close = () => {
@@ -125,7 +161,7 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
         aria-modal="true"
         aria-label={`${job.role} at ${job.company}`}
         data-cursor-hide
-        className="relative flex max-h-[calc(100dvh-2rem)] max-w-full flex-col overflow-hidden rounded-3xl border border-neon/30 bg-deep shadow-2xl sm:max-h-[calc(100dvh-4rem)]"
+        className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-neon/30 bg-deep shadow-2xl sm:max-h-[calc(100dvh-4rem)]"
       >
         <button
           ref={closeButton}
@@ -133,6 +169,7 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
           onClick={close}
           aria-label="Close"
           data-cursor-preserve
+          data-extra
           className="absolute right-3 top-3 z-10 grid size-10 cursor-pointer place-items-center rounded-full border border-neon/30 bg-deep text-frost transition-colors hover:bg-neon/20"
         >
           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -140,16 +177,24 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
           </svg>
         </button>
 
-        <div data-lenis-prevent className="min-h-0 overflow-y-auto overscroll-contain px-6 pb-8 pt-16 text-left sm:px-12 sm:pb-12">
-          <p className="inline-block rounded-full border border-neon/30 bg-neon/10 px-4 py-1.5 text-sm text-neon-soft">{job.period}</p>
-          <h3 id="experience-dialog-title" className="mt-5 text-balance text-[clamp(1.6rem,4.5vw,2.5rem)] leading-tight">{job.role}</h3>
-          <p className="mt-2 text-balance font-medium text-frost/90">{job.company}</p>
-          <p className="mt-6 max-w-prose text-pretty leading-relaxed text-mist">{job.summary}</p>
+        <div data-lenis-prevent className="min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-6 pb-8 pt-16 text-left sm:px-12 sm:pb-12">
+          {/* One centred column, so the margins match on both sides */}
+          <div className="mx-auto" style={{ width: Math.max(...lines.map((l) => l.width * l.scale)) }}>
+          {lines.map(({ Tag, className, text, width, scale }, i) => (
+            // The wrapper reserves the enlarged size; "View details" takes no room in the open view
+            <div key={i} style={{ marginTop: SPACE[i], height: i === 4 ? 0 : undefined }}>
+              <Sized scale={scale} width={width}>
+                <Tag data-move lang="en" className={`origin-top-left ${className}`} style={{ marginTop: 0, width }}>{text}</Tag>
+              </Sized>
+            </div>
+          ))}
+
+          </div>
 
           {skills.length > 0 && (
-            <div>
+            <div data-extra className="text-center">
               <h4 className="mt-8 text-lg">Skills gained</h4>
-              <ul className="mt-4 flex flex-wrap gap-2">
+              <ul className="mt-4 flex flex-wrap justify-center gap-2">
                 {skills.map((skill) => (
                   <li key={skill} className="rounded-full border border-neon/25 px-3.5 py-1.5 text-sm text-frost">{skill}</li>
                 ))}
