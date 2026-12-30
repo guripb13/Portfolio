@@ -1,0 +1,7 @@
+/* Light theme page tone: a soft warm "paper" off-white instead of the near-white blue.
+   Imported last by src/main.tsx. Change the two colours here to retune it. */
+html[data-theme="light"] {
+  --color-void: #f3f0e9; /* page background */
+  --color-deep: #ebe7de; /* panels that sit on the page */
+}
+html[data-theme="light"] #boot { background: var(--color-void); } /* loading screen, so the colour does not jump */
