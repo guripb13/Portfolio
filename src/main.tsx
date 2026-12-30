@@ -14,7 +14,7 @@ import './viewer-nav.css'
 import './lib/tintSettings'
 import Loader from './components/Loader'
 import { resume } from './data/resume'
-import { canOpen, startSiteLoad } from './lib/siteLoad'
+import { canOpen, getProgress, startSiteLoad } from './lib/siteLoad'
 import { initGlassGlare } from './lib/glassGlare'
 
 /*
@@ -32,6 +32,9 @@ document.getElementById('boot')?.classList.add('boot-js')
 
 /* If the whole site is ready within this many ms (counted from the start of the page load) there is NO loader: the site just opens with its animation */
 const LOADER_AFTER_MS = 2000
+/* At that moment a site that is at least this far keeps its skeleton (it is nearly there), but not beyond the second limit */
+const NEARLY_LOADED = 0.9
+const NEARLY_LOADED_LIMIT_MS = 5000
 
 /* Nothing on the page can be dragged out (links, buttons, images): no link / image "ghost" while holding and dragging */
 document.addEventListener('dragstart', (e) => {
@@ -53,14 +56,14 @@ function Root() {
   const [isAppLoaded, setIsAppLoaded] = useState(false)
   const [showLoader, setShowLoader] = useState(false)
 
-  /* Watch the real progress: ready in time -> open the site directly; still loading after LOADER_AFTER_MS -> show the loader (it then shows the real percentage) */
+  /* Skeleton first (index.html). Ready in time -> open the site; under 90% after LOADER_AFTER_MS -> show the loader (it then shows the real percentage) */
   useEffect(() => {
     const id = window.setInterval(() => {
       if (canOpen()) {
         window.clearInterval(id)
         window.__bootDone?.()
         setIsAppLoaded(true)
-      } else if (performance.now() >= LOADER_AFTER_MS) {
+      } else if (performance.now() >= LOADER_AFTER_MS && (getProgress() < NEARLY_LOADED || performance.now() >= NEARLY_LOADED_LIMIT_MS)) {
         window.clearInterval(id)
         setShowLoader(true)
       }

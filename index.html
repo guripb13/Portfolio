@@ -34,7 +34,7 @@
         color: #0b1226;
       }
       #boot.boot-out { opacity: 0; pointer-events: none }
-      #boot .boot-box { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 24px; opacity: 0; animation: boot-in .3s ease 2s forwards } /* nothing but the background for the first 2 seconds: a fast load never shows a loader */
+      #boot .boot-box { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 24px; opacity: 0; animation: boot-in .3s ease 2s forwards } /* the skeleton covers the first 2 seconds: a fast load never shows a loader */
       #boot.boot-js .boot-box { display: none } /* the page script is running and shows the real loader itself */
       #boot .boot-ring { width: min(58vw, 15rem); aspect-ratio: 1; position: relative }
       #boot .boot-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
@@ -45,6 +45,29 @@
       #boot .boot-name { margin: 4px 0 0; font: 900 1.25rem/1.02 "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; letter-spacing: -.03em }
       @media (min-width: 640px) { #boot .boot-sub { font-size: .6875rem } #boot .boot-name { font-size: 1.5rem } }
       #boot.boot-out .boot-ring { visibility: hidden } /* the React ring is already in the same spot: no double text */
+
+      /* ───── Skeleton of the first screen: shown at once, while the page loads ───── */
+      #boot .sk { position: absolute; inset: 0; overflow: hidden }
+      #boot .sk i { display: block; border-radius: 999px; background: rgba(128,150,200,.16); animation: sk-pulse 1.4s ease-in-out infinite }
+      #boot .sk-head { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 18px); left: 16px; right: 16px; display: flex; justify-content: space-between }
+      #boot .sk-head div { display: flex; gap: 4px }
+      #boot .sk-head i { width: 46px; height: 44px } #boot .sk-head .sk-share { width: 98px }
+      #boot .sk-main { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 96px 20px 0 }
+      #boot .sk-main i { height: 28px; width: min(80%, 300px) } #boot .sk-main .sk-text { height: 14px }
+      #boot .sk-main .sk-photo { width: 100%; max-width: 420px; height: 30vh; border-radius: 18px; margin-top: 12px }
+      #boot .sk-nav { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); left: 34px; right: 34px; height: 44px }
+      @media (min-width: 768px) {
+        #boot .sk-head { left: 48px; right: 48px }
+        #boot .sk-head i { width: 110px; height: 40px } #boot .sk-head .sk-share { width: 223px }
+        #boot .sk-main { align-items: flex-start; gap: 24px; padding: 158px 0 0 10.2vw }
+        #boot .sk-main i { height: 46px; width: 34vw } #boot .sk-main .sk-text { height: 14px; width: 34vw; margin-bottom: -12px }
+        #boot .sk-main .sk-first { margin-top: 36px }
+        #boot .sk-main .sk-photo { position: absolute; left: 69vw; top: 190px; width: 281px; height: 345px; margin: 0; border-radius: 24px }
+        #boot .sk-nav { top: 18px; bottom: auto; left: 50%; right: auto; width: 358px; height: 50px; transform: translateX(-50%) }
+      }
+      #boot:not(.boot-js) .sk { animation: sk-out .3s ease 2s forwards } /* script not even running yet: the loader shell takes over */
+      @keyframes sk-pulse { 50% { opacity: .45 } }
+      @keyframes sk-out { to { opacity: 0; visibility: hidden } }
 
       /* ───── Slow-network overlay: shows only if the loader itself takes more than ~3.5 s ───── */
       #boot-slow {
@@ -72,6 +95,7 @@
       @keyframes boot-flicker { 0%, 100% { opacity: 1 } 50% { opacity: .45 } }
       @media (prefers-reduced-motion: reduce) {
         #boot .boot-spin, #boot-slow .slow-spin { animation-duration: 3s }
+        #boot .sk i { animation: none }
         #boot .boot-label { animation: none }
         #boot, #boot-slow { transition: none }
       }
@@ -83,6 +107,15 @@
 
     <!-- Instant loader shell (visible immediately, replaced by the real animated Loader once it mounts) -->
     <div id="boot" role="status" aria-live="polite" aria-label="Loading portfolio">
+      <div class="sk" aria-hidden="true">
+        <div class="sk-head"><div><i></i><i></i></div><i class="sk-share"></i></div>
+        <i class="sk-nav"></i>
+        <div class="sk-main">
+          <i></i><i></i><i></i><i></i>
+          <i class="sk-text sk-first"></i><i class="sk-text"></i><i class="sk-text"></i>
+          <i class="sk-photo"></i>
+        </div>
+      </div>
       <div class="boot-box">
         <div class="boot-ring" aria-hidden="true">
           <svg viewBox="0 0 200 200">
