@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLenis } from 'lenis/react'
 import { gsap } from '../lib/gsap'
@@ -21,29 +21,49 @@ const spring = (t: number) => (1 - (1 + 8 * t) * Math.exp(-8 * t)) / (1 - 9 * Ma
 const GROW = [1.2, 1.3, 1.35, 1.35, 1]
 const SPACE = [0, 12, 10, 24, 0]
 
-/** The card's own text elements. The dialog renders them with the same classes and width, so no line ever re-wraps. */
+/** Splits an element's text into the lines the browser drew, with each line's place relative to the card. */
+const readLines = (el: HTMLElement, card: DOMRect) => {
+  const node = el.firstChild as Text
+  const range = document.createRange()
+  const found: { from: number; to: number; top: number }[] = []
+  for (let i = 0; i < node.length; i++) {
+    if (/\s/.test(node.data[i])) continue
+    range.setStart(node, i)
+    range.setEnd(node, i + 1)
+    const { top } = range.getClientRects()[0]
+    const line = found[found.length - 1]
+    if (line && Math.abs(top - line.top) < 2) line.to = i + 1
+    else found.push({ from: i, to: i + 1, top })
+  }
+  return found.map(({ from, to }, i) => {
+    range.setStart(node, from)
+    range.setEnd(node, to)
+    const box = range.getBoundingClientRect()
+    // A word the browser hyphenated across two lines keeps its hyphen
+    const split = i < found.length - 1 && found[i + 1].from === to && node.data[to - 1] !== '-'
+    return { text: node.data.slice(from, to) + (split ? '-' : ''), x: box.left - card.left, y: box.top - card.top, width: box.width }
+  })
+}
+
+/** The card's own text, line by line. The open view keeps those lines and only re-centres them. */
 const readCard = (card: HTMLElement) => {
   const items = [...card.querySelectorAll<HTMLElement>(':scope > p, :scope > h3')]
   const room = Math.min(window.innerWidth - 32, 672) - (window.innerWidth < 640 ? 48 : 96)
   // About 325px goes to padding, spacing and skills; grow less on short screens so there is little or no scrolling
   const fit = (window.innerHeight - 390) / items.slice(0, 4).reduce((sum, el) => sum + el.offsetHeight, 0)
-  return items.map((el, i) => ({
-    Tag: el.tagName.toLowerCase() as 'p' | 'h3',
-    className: el.className,
-    text: el.textContent,
-    width: el.offsetWidth,
-    scale: Math.max(1, Math.min(GROW[i], room / el.offsetWidth, fit)),
-  }))
-}
-
-/** Gives a scaled line the layout height it visibly takes (a transform alone does not). */
-function Sized({ scale, width, children }: { scale: number; width: number; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const el = box.current!
-    el.style.height = `${(el.firstElementChild as HTMLElement).offsetHeight * scale}px`
+  const box = card.getBoundingClientRect()
+  return items.map((el, i) => {
+    const style = getComputedStyle(el)
+    return {
+      Tag: el.tagName.toLowerCase() as 'p' | 'h3',
+      className: el.className,
+      justified: style.textAlign === 'justify',
+      width: el.offsetWidth,
+      lineHeight: parseFloat(style.lineHeight),
+      scale: Math.max(1, Math.min(GROW[i], room / el.offsetWidth, fit)),
+      lines: readLines(el, box),
+    }
   })
-  return <div ref={box} style={{ width: width * scale }}>{children}</div>
 }
 
 export default function ExperienceDialog({ job, card, onClosed }: Props) {
@@ -53,13 +73,13 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
   const closing = useRef(false)
   const lenis = useLenis()
   const skills = experienceSkills[job.company] ?? []
-  const [lines] = useState(() => readCard(card))
+  const [blocks] = useState(() => readCard(card))
 
   const progress = useRef({ p: 0 }) // 0 = sitting on the card, 1 = open in the centre
 
   /**
    * One frame, Apple style: the box grows out of the card while every line of text travels from its place on the card
-   * to its place in the open view. Nothing is swapped or cross-faded.
+   * to the centre of the open view. At p = 0 each line sits exactly where the card drew it.
    */
   const render = () => {
     const el = panel.current
@@ -67,30 +87,39 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
     const { p } = progress.current
     const rest = 1 - p
     const from = card.getBoundingClientRect()
-    const sources = card.querySelectorAll<HTMLElement>(':scope > p, :scope > h3')
     const moving = [...el.querySelectorAll<HTMLElement>('[data-move]')]
 
     // Measure where everything rests, without any transform
     el.style.transform = ''
     moving.forEach((line) => { line.style.transform = '' })
     const box = el.getBoundingClientRect()
-    const rests = moving.map((line) => line.getBoundingClientRect())
+    const range = document.createRange()
+    const rests = moving.map((line) => {
+      range.selectNodeContents(line)
+      const text = range.getBoundingClientRect()
+      const own = line.getBoundingClientRect()
+      return { left: own.left, top: own.top, inX: text.left - own.left, inY: text.top - own.top }
+    })
     const dx = from.left + from.width / 2 - (box.left + box.width / 2)
     const dy = from.top + from.height / 2 - (box.top + box.height / 2)
 
     el.style.transform = p === 1 ? '' : `translate(${dx * rest}px, ${dy * rest}px)`
     el.style.clipPath = p === 1 ? '' : `inset(${((box.height - from.height) / 2) * rest}px ${((box.width - from.width) / 2) * rest}px round 24px)`
+    const all = blocks.flatMap((block) => block.lines.map((line) => ({ ...line, scale: block.scale })))
     moving.forEach((line, i) => {
-      const start = sources[i].getBoundingClientRect()
-      const x = (start.left - rests[i].left - dx) * rest
-      const y = (start.top - rests[i].top - dy) * rest
-      line.style.transform = p === 1 ? '' : `translate(${x}px, ${y}px) scale(${1 + (lines[i].scale - 1) * p})`
-      if (p === 1) line.style.transform = `scale(${lines[i].scale})`
+      const { x, y, scale } = all[i]
+      const { left, top, inX, inY } = rests[i]
+      const s = 1 + (scale - 1) * p
+      const startX = from.left + x
+      const startY = from.top + y
+      // Where the text should be now, minus where the box (already moved by the panel) would put it
+      const tx = startX + (left + inX * scale - startX) * p - (left + inX * s) - dx * rest
+      const ty = startY + (top + inY * scale - startY) * p - (top + inY * s) - dy * rest
+      line.style.transform = p === 1 ? `scale(${scale})` : `translate(${tx}px, ${ty}px) scale(${s})`
     })
 
     // Only what exists on one side fades: "View details" leaves, the close button and skills arrive
-    const hint = moving[4]
-    if (hint) hint.style.opacity = String(Math.max(0, 1 - p * 3))
+    el.querySelectorAll<HTMLElement>('[data-hint]').forEach((n) => { n.style.opacity = String(Math.max(0, 1 - p * 3)) })
     el.querySelectorAll<HTMLElement>('[data-extra]').forEach((n) => { n.style.opacity = String(Math.max(0, (p - 0.6) / 0.4)) })
     card.style.opacity = '0' // the dialog stands exactly where the card was
   }
@@ -177,19 +206,22 @@ export default function ExperienceDialog({ job, card, onClosed }: Props) {
           </svg>
         </button>
 
-        <div data-lenis-prevent className="min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-6 pb-8 pt-16 text-left sm:px-12 sm:pb-12">
-          {/* One centred column, so the margins match on both sides */}
-          <div className="mx-auto" style={{ width: Math.max(...lines.map((l) => l.width * l.scale)) }}>
-          {lines.map(({ Tag, className, text, width, scale }, i) => (
-            // The wrapper reserves the enlarged size; "View details" takes no room in the open view
-            <div key={i} style={{ marginTop: SPACE[i], height: i === 4 ? 0 : undefined }}>
-              <Sized scale={scale} width={width}>
-                <Tag data-move lang="en" className={`origin-top-left ${className}`} style={{ marginTop: 0, width }}>{text}</Tag>
-              </Sized>
-            </div>
+        <div data-lenis-prevent className="min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain px-6 pb-8 pt-16 sm:px-12 sm:pb-12">
+          {/* Every line is centred on its own, so both margins always match */}
+          {blocks.map(({ Tag, className, justified, width, lineHeight, scale, lines }, i) => (
+            // "View details" takes no room in the open view
+            <Tag key={i} lang="en" data-hint={i === 4 ? '' : undefined} className={className} style={{ marginTop: SPACE[i], height: i === 4 ? 0 : undefined, textAlign: 'left' }}>
+              {lines.map((line, n) => {
+                // Full lines of the summary stay justified; every other line is as wide as its words
+                const full = justified && n < lines.length - 1
+                return (
+                  <span key={n} className="mx-auto block" style={{ width: (full ? width : line.width) * scale, height: lineHeight * scale }}>
+                    <span data-move className="block origin-top-left whitespace-nowrap" style={full ? { width, textAlignLast: 'justify' } : { width: 'max-content' }}>{line.text}</span>
+                  </span>
+                )
+              })}
+            </Tag>
           ))}
-
-          </div>
 
           {skills.length > 0 && (
             <div data-extra className="text-center">
