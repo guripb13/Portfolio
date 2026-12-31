@@ -5,10 +5,76 @@ import { shouldReduceMotion } from './motion'
 const MIN_DISTANCE = 60 // px dragged up or down
 const MIN_SPEED = 1     // px per ms over the last 100 ms: slower drags do nothing
 const CARRY_MS = 500    // how far a flick carries: speed x this
+const TICK_WAIT = 150   // a wheel tick followed by another within this many ms is a fast scroll
+const FAST_HOLD = 300   // a fast scroll stays "fast" until the wheel has been quiet this long
+const MIN_TICK = 40     // smaller wheel steps come from a trackpad swipe, not a mouse notch
+
+/**
+ * Mouse wheel on a Work card: ONE tick moves the cards sideways by one; a fast scroll moves only the page.
+ * It takes the wheel before the carousel's own handler (Projects.tsx) does, and steps the carousel by handing that
+ * handler a sideways tick. At the first / last card the handler declines it, and the page scrolls instead.
+ */
+function useWheelOnCards() {
+  const lenis = useLenis()
+
+  useEffect(() => {
+    if (!lenis) return
+    let pending: { delta: number; timer: number } | null = null
+    let fastUntil = 0
+    let target = 0
+    let lastScroll = -Infinity
+
+    const scrollPage = (delta: number) => {
+      const now = performance.now()
+      target = (now - lastScroll < FAST_HOLD ? target : lenis.scroll) + delta
+      target = Math.max(0, Math.min(lenis.limit, target))
+      lastScroll = now
+      lenis.scrollTo(target, { immediate: shouldReduceMotion() })
+    }
+    const drop = () => {
+      if (pending) window.clearTimeout(pending.timer)
+      pending = null
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      const stage = (e.target as Element).closest?.('.work-stage')
+      // Sideways swipes and pinch-zoom stay as they were
+      if (!stage || e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return
+      const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1)
+      e.preventDefault()
+      e.stopPropagation()
+
+      const now = performance.now()
+      const onCard = (e.target as Element).closest('[data-card]')
+      if (pending || now < fastUntil || Math.abs(delta) < MIN_TICK || !onCard) {
+        const held = pending?.delta ?? 0
+        if (pending || now < fastUntil) fastUntil = now + FAST_HOLD
+        drop()
+        scrollPage(held + delta)
+        return
+      }
+      pending = {
+        delta,
+        timer: window.setTimeout(() => {
+          pending = null
+          const step = new WheelEvent('wheel', { deltaX: Math.sign(delta) * 100, cancelable: true })
+          if (stage.dispatchEvent(step)) scrollPage(delta) // nobody took it: end of the row
+        }, TICK_WAIT),
+      }
+    }
+
+    window.addEventListener('wheel', onWheel, { capture: true, passive: false })
+    return () => {
+      drop()
+      window.removeEventListener('wheel', onWheel, true)
+    }
+  }, [lenis])
+}
 
 /** Mouse only: a very fast up / down drag on the Work cards scrolls the page. Sideways drags stay with the carousel. */
 export function useFlickScroll() {
   const lenis = useLenis()
+  useWheelOnCards()
 
   useEffect(() => {
     if (!lenis) return

@@ -14,13 +14,12 @@ export default function Timeline() {
   const [opened, setOpened] = useState<{ job: Job; card: HTMLElement } | null>(null)
 
   useGSAP(() => {
+    // The blue bar always fills with the scroll, also with Animations off or reduced motion: it only shows where you are
+    gsap.fromTo('.tl-progress', { scaleY: 0 }, { scaleY: 1, ease: 'none', scrollTrigger: { trigger: '.tl-track', start: 'top 60%', end: 'bottom 60%', scrub: true } })
+
     const mm = gsap.matchMedia()
     mm.add('(prefers-reduced-motion: no-preference)', () => {
-      if (getLite()) {
-        gsap.set('.tl-progress', { scaleY: 1 })
-        return
-      }
-      gsap.fromTo('.tl-progress', { scaleY: 0 }, { scaleY: 1, ease: 'none', scrollTrigger: { trigger: '.tl-track', start: 'top 60%', end: 'bottom 60%', scrub: true } })
+      if (getLite()) return
       const cleanups: (() => void)[] = []
       gsap.utils.toArray<HTMLElement>('.tl-item').forEach((item) => {
         gsap.from(item.querySelector('.tl-card'), { opacity: 0, y: 50, scale: 0.92, duration: 0.9, ease: 'back.out(1.5)', scrollTrigger: { trigger: item, start: 'top 82%' } })
@@ -60,9 +59,6 @@ export default function Timeline() {
       return () => {
         cleanups.forEach((c) => c())
       }
-    })
-    mm.add('(prefers-reduced-motion: reduce)', () => {
-      gsap.set('.tl-progress', { scaleY: 1 })
     })
     return () => mm.revert()
   }, { scope: root })
