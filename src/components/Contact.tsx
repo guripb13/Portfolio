@@ -49,7 +49,6 @@ function SocialLink({ label, href, popoverMode }: { label: string; href: string;
           <button
             ref={copyRef}
             type="button"
-            data-cursor
             data-state={status}
             onClick={copyLink}
             title={`Copy ${label} link`}
@@ -135,7 +134,6 @@ export default function Contact() {
             <button
               ref={copyRef}
               type="button"
-              data-cursor
               data-state={copyStatus}
               onClick={copyEmail}
               title="Copy email address"
