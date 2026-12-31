@@ -6,6 +6,8 @@ import { gsap } from './gsap'
  * another button is close, its edge stays where it rests. So it can never slide or grow into its neighbour.
  */
 const NEAR = 24 // px: a button closer than this is a neighbour
+const WIDE = 240 // px: a button this wide with a neighbour beside it grows evenly and never drifts sideways
+const WIDE_GROW = 5 // px it may grow on each side (4% of a wide button would be far more)
 
 type Walls = { left: boolean; right: boolean; up: boolean; down: boolean }
 const active = new Map<HTMLElement, Walls>()
@@ -40,7 +42,15 @@ function findWalls(el: HTMLElement): Walls {
 /** Runs after GSAP has moved things and before the browser paints. */
 function hold() {
   active.forEach((walls, el) => {
-    const scale = get(el, 'scaleX')
+    let scale = get(el, 'scaleX')
+    const wide = el.offsetWidth > WIDE && (walls.left || walls.right)
+    if (wide) {
+      const most = 1 + (WIDE_GROW * 2) / el.offsetWidth
+      if (scale > most) {
+        scale = most
+        gsap.set(el, { scale })
+      }
+    }
     const x = get(el, 'x')
     const y = get(el, 'y')
     const growX = (el.offsetWidth * Math.max(0, scale - 1)) / 2
@@ -49,6 +59,7 @@ function hold() {
     let ny = y
     if (walls.right) nx = Math.min(nx, -growX)
     if (walls.left) nx = walls.right ? 0 : Math.max(nx, growX)
+    if (wide) nx = 0
     if (walls.down) ny = Math.min(ny, -growY)
     if (walls.up) ny = walls.down ? 0 : Math.max(ny, growY)
     if (nx !== x || ny !== y) gsap.set(el, { x: nx, y: ny })

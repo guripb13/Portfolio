@@ -3,4 +3,10 @@
 @media (hover: hover) and (pointer: fine) {
   /* Theme | Options: room for the 4% growth plus the 5px cursor ring (lib/walls.ts stops buttons leaning into neighbours) */
   html .header-toggle-pair { --hp-gap: .5rem; }
+
+  /* Email | Copy email: a wider barrier (20px instead of 12px). It holds the Email button's 5px of growth and the 5px
+     cursor ring, with clear space left over. The pop-up, its closed position and its hover bridge move together. */
+  html .ec-host { --ec-away: translate(-1.25rem, -50%); }
+  html .ec-host .ec-row > .ec-copy.btn { left: calc(100% + 1.25rem); }
+  html .ec-host .ec-row::after { width: 1.25rem; }
 }
