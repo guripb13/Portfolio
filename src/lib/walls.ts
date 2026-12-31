@@ -71,6 +71,9 @@ function hold() {
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse') return
   const el = (e.target as Element).closest?.<HTMLElement>('[data-magnetic]')
-  if (el && !el.contains(e.relatedTarget as Node | null)) active.set(el, findWalls(el))
+  if (!el || el.contains(e.relatedTarget as Node | null)) return
+  active.set(el, findWalls(el))
+  // Must run LAST in each frame. The custom cursor moves the button from its own ticker callback, added after this file
+  // loaded, so a wall added at load time was overwritten on every frame the mouse moved. add() re-queues it at the end.
+  gsap.ticker.add(hold)
 })
-gsap.ticker.add(hold)
