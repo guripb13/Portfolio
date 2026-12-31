@@ -1,0 +1,23 @@
+/* Work section: the wheel instruction at the bottom, under the dots. Mouse only (touch screens have no wheel).
+   The behaviour it describes is in lib/flickScroll.ts. Imported by src/main.tsx. */
+@media (hover: hover) and (pointer: fine) {
+  #work .cert-hint::after {
+    content: "Scroll one tick on a card to slide \00b7  Scroll fast to move the page";
+    display: block;
+    max-width: 100%;
+    margin-top: -.25rem;
+    padding: 0 1rem;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: .75rem;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
+    color: var(--color-mist);
+  }
+}
+
+/* Short laptop screens: the cards get a little smaller so the heading, cards, dots and this line all fit in one view.
+   Tall screens keep the size set in Projects.tsx. (Specificity beats the utility classes on .work-stage.) */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) and (min-height: 521px) {
+  html #work .work-stage { --h: max(13rem, min(clamp(19rem, 50svh, 27rem), calc(100svh - 24rem))); }
+}

@@ -12,6 +12,7 @@ import './tint.css'
 import './viewer-nav.css'
 import './light-tone.css'
 import './hover-gaps.css'
+import './work-hint.css'
 /* Applies a saved Tint (the Options list) before the first paint, so the glass never flashes the default look */
 import './lib/tintSettings'
 import Loader from './components/Loader'
