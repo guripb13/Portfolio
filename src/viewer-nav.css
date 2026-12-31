@@ -91,3 +91,13 @@ html[data-theme="light"] #project-viewer-modal nav[aria-label="Viewer carousel n
     top: -1px;
   }
 }
+
+/* "Scroll down for more" arrow: Tailwind's bounce only moves upward, so the chevron sat above the button's middle.
+   Bounce evenly around the centre instead (-.5px evens out the path, which is drawn from y 9 to 16 in a 24 box). */
+@keyframes pv-nudge {
+  0%, 100% { transform: translateY(-2.5px); }
+  50% { transform: translateY(1.5px); }
+}
+.pv-hint > svg { transform: translateY(-.5px); animation: pv-nudge 1.2s ease-in-out infinite; }
+html.lite-mode .pv-hint > svg { animation: none; }
+@media (prefers-reduced-motion: reduce) { .pv-hint > svg { animation: none; } }
