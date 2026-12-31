@@ -1,9 +1,6 @@
 /* Neighbouring buttons never touch on hover. Mouse only: touch screens have no hover, so nothing changes there.
    Imported by src/main.tsx. */
 @media (hover: hover) and (pointer: fine) {
-  /* LinkedIn | GitHub: their magnetic lean and 4% growth carried one into the other. !important beats the inline transform. */
-  html .ec-social > a { transform: none !important; }
-
-  /* Theme | Options: room for the 4% growth plus the 5px cursor ring (their lean toward each other is already blocked) */
+  /* Theme | Options: room for the 4% growth plus the 5px cursor ring (lib/walls.ts stops buttons leaning into neighbours) */
   html .header-toggle-pair { --hp-gap: .5rem; }
 }

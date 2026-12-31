@@ -154,10 +154,6 @@ html[data-theme="light"] .ec-copy.btn[data-state="copied"] {
       color var(--lg-fast, .16s) ease;
   }
 
-  /* The Email button stays put on hover. Its magnetic pull and 4% growth (CustomCursor.tsx) are sized by its width,
-     so on a button this wide they reached far across the gap, over Copy. !important beats the inline transform. */
-  html .ec-host .ec-link { transform: none !important; }
-
   /* LinkedIn / GitHub: a little smaller, centred under the button */
   .ec-social { position: relative; }
   .ec-social .ec-copy.btn {

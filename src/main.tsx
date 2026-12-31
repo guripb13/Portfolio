@@ -48,6 +48,9 @@ document.addEventListener('dragstart', (e) => {
 /* The glare on every glass surface starts from the edge the mouse comes in from (see lib/glassGlare.ts) */
 initGlassGlare()
 
+/* Neighbouring buttons never move into each other on hover (see lib/walls.ts). Loaded on its own: it needs GSAP */
+void import('./lib/walls')
+
 /* Image priority: the portraits hold the ring below 100% until they are downloaded; certificates load afterwards, in display order */
 const PHOTOS = [resume.photo, resume.aboutPhoto]
 const CERTIFICATES = resume.projects.map((p) => p.image ?? '')
